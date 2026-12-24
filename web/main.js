@@ -194,15 +194,21 @@ function place(x,z,h,hd,pt){cam.position.set(x,h,z);yaw=yawT=-hd*Math.PI/180;pit
 const look=(dx,dy,k=.0021)=>{lk.moved=true;yawT-=dx*k;pitchT=clamp(pitchT-dy*k,-1.5,1.5);};
 // one object the vehicles can steer the view through
 const lk={moved:false,get yaw(){return yaw},set yaw(v){yaw=v},get pitch(){return pitch},set pitch(v){pitch=v},get yawT(){return yawT},set yawT(v){yawT=v},get pitchT(){return pitchT},set pitchT(v){pitchT=clamp(v,-1.4,1.3)}};
-let mode='fly',modes,vehicles;const MODES={fly:'Fly',walk:'Walk',drive:'Drive',glide:'Paramotor'},joy={x:0,y:0},AX={KeyW:()=>joy.y,KeyS:()=>-joy.y,KeyD:()=>joy.x,KeyA:()=>-joy.x},key=c=>{if(keys.has(c))return 1;const v=AX[c]?.()||0;return v>.12?Math.min(1,(v-.12)/.8):0;};
+let mode='fly',modes,vehicles;const MODES={glide:'Paramotor',drive:'Drive',walk:'Walk',fly:'Free flight'},joy={x:0,y:0},AX={KeyW:()=>joy.y,KeyS:()=>-joy.y,KeyD:()=>joy.x,KeyA:()=>-joy.x},key=c=>{if(keys.has(c))return 1;const v=AX[c]?.()||0;return v>.12?Math.min(1,(v-.12)/.8):0;};
 const HELP={fly:'W/S speed, Space/C up and down, Shift faster',walk:'WASD walk, Shift run, Space jump, C crouch',drive:'W go, S brake and reverse, A/D steer, Space handbrake, C view',glide:'W climb, S descend, let go to hold height, A/D turn, Space brake to land, Shift faster, C view'};
 const TOUCH={fly:'Stick: speed and sideways. Drag to look.',walk:'Stick: walk. Drag to look.',drive:'Stick: up to go, down to brake, sideways to steer.',glide:'Stick: up to climb, down to descend, let go to hold height, sideways to turn.'};
+const KEYS={glide:[['W','climb'],['S','descend'],['A D','turn, hold for a spiral'],['Space','brake to land'],['Shift','faster'],['C','pilot view']],
+  drive:[['W','accelerate'],['S','brake, reverse'],['A D','steer'],['Space','handbrake'],['C','driver view']],
+  walk:[['W A S D','walk'],['Shift','run'],['Space','jump'],['C','crouch']],
+  fly:[['W S','faster, slower'],['A D','sideways'],['Space C','up, down'],['Shift','boost'],['Scroll','top speed']]},MKEY={glide:'P',drive:'V',walk:'F',fly:'F'};
+function hints(m){const rows=[...KEYS[m],['Mouse','look'],...['glide','drive','walk','fly'].filter(k=>k!==m&&!(k==='fly'&&m!=='walk')).map(k=>[m==='walk'&&k==='walk'?'':MKEY[k],MODES[k].toLowerCase()]),['H','hide display']];
+  $('hints').replaceChildren(...rows.flatMap(([k,t])=>{const a=document.createElement('dt'),b=document.createElement('dd');for(const x of k.split(' ')){const q=document.createElement('kbd');q.textContent=x;a.append(q);}b.textContent=t;return[a,b];}));}
 function setMode(m){if(!ready||m===mode&&m!=='drive')return;const was=mode,h=mode==='drive'?modes.c.yaw:mode==='glide'?modes.g.yaw:yaw;
   if(m==='drive'&&!modes.enterCar(h)){say('No street close by');return;}
   if(mode==='walk')setWalk(false);if(mode==='drive'||mode==='glide'){const p=cam.position;if(mode==='drive')p.set(modes.c.x+1.6*Math.cos(h),modes.c.y+1.7,modes.c.z-1.6*Math.sin(h));else p.set(modes.g.x,modes.g.y+1.7,modes.g.z);vehicles.car(null);vehicles.glider(null);vel.set(0,0,0);side.set(0,0,0);vf=0;}
   if(m==='glide')modes.enterGlider(h);mode=m;obNew=true;OB.uBoxA.value.set(0,0,0);OB.uBoxB.value.set(0,0,0);modes.py=undefined;modes.len=undefined;modes.idle=9;if(m==='walk')setWalk(true);if(m==='drive'||m==='glide'){vel.set(0,0,0);yawT=yaw=m==='drive'?modes.c.yaw:modes.g.yaw;pitchT=pitch=-.12;resetH=1;}
-  if(m==='fly'&&was!=='fly')cam.position.y+=m==='fly'?2:0;[...$('modes').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));pads(m);say(m==='glide'&&!modes.g.air?LOW?'Push the stick up to run and take off':'Hold W to run and take off':MODES[m]);noteT=5;$('help').textContent=LOW?TOUCH[m]:HELP[m];}
-for(const m in MODES){const b=document.createElement('button');b.textContent=MODES[m];b.dataset.m=m;b.setAttribute('aria-pressed',m==='fly');b.onclick=()=>{setMode(m);cv.focus();};$('modes').append(b);}$('help').textContent=LOW?TOUCH.fly:HELP.fly;if(LOW)document.body.classList.add('touch');
+  if(m==='fly'&&was!=='fly')cam.position.y+=m==='fly'?2:0;[...$('modes').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));pads(m);hints(m);say(m==='glide'&&!modes.g.air?LOW?'Push the stick up to run and take off':'Hold W to run and take off':MODES[m]);noteT=5;$('help').textContent=LOW?TOUCH[m]:HELP[m];}
+for(const m in MODES){const b=document.createElement('button');b.textContent=MODES[m];b.dataset.m=m;b.setAttribute('aria-pressed',false);b.onclick=()=>{setMode(m);cv.focus();};$('modes').append(b);}$('help').textContent=LOW?TOUCH.fly:HELP.fly;if(LOW)document.body.classList.add('touch');
 const OB={uObjInv:{value:new T.Matrix4()},uObjPrev:{value:new T.Matrix4()},uBoxA:{value:new T.Vector3()},uBoxB:{value:new T.Vector3()}},obCur=new T.Matrix4(),obM=new T.Matrix4(),obE=new T.Euler();let obNew=true;
 function track(s,car){OB.uObjPrev.value.copy(obCur);const h=car?0:vehicles.eye.pivot,b=s.bodyBank||0;obCur.makeRotationY(s.yaw).setPosition(s.x,s.y,s.z);
   if(car)obCur.multiply(obM.makeRotationFromEuler(obE.set(s.pitch,0,-s.roll,'YXZ')));else obCur.multiply(obM.makeTranslation(0,h,0)).multiply(obM.makeRotationZ(-(b+s.bank)/2)).multiply(obM.makeTranslation(0,-h,0));
@@ -315,8 +321,8 @@ let busyT=0;function hud(){vario();const nl=tiles.left+city.reduce((n,c)=>n+(c.s
   for(let j=Math.floor((p.z-E)/sz);j*sz<p.z+E;j++)for(let i=Math.floor((p.x-E)/sz);i*sz<p.x+E;i++){const n=`${l}/${i}_${j}`;let m=pic.get(n);if(!m){if(pic.size>40)pic.clear();m=new Image();m.src=`data/o/${n}.${tiles.ext}`;m.onerror=()=>{};pic.set(n,m);}
     if(m.complete&&m.naturalWidth)mc.drawImage(m,160+(i*sz-p.x)*k,160+(j*sz-p.z)*k,sz*k+1,sz*k+1);}
   mc.strokeStyle='#fff';mc.lineWidth=3;mc.beginPath();mc.arc(160,160,154,0,7);mc.stroke();mc.translate(160,160);mc.rotate(-yaw);mc.fillStyle='#e8401c';mc.beginPath();mc.moveTo(0,-15);mc.lineTo(10,12);mc.lineTo(0,6);mc.lineTo(-10,12);mc.fill();mc.stroke();mc.restore();}
-function visit(i){const[n,x,z,h,hd,pt]=PLACES[i];setMode('fly');place(x,z,1e3,hd,pt);lastG=NaN;arrive={h,n,t:0};say(n);cv.focus();}
-let arrive=null;function settleIn(dt){if(!arrive)return;const p=cam.position;tiles.update(p.x,p.z,arrive.h);const g=tiles.ground(p.x,p.z);if(g===g){p.y=lastG=g;p.y=Math.max(g+arrive.h,topAt(p.x,p.z)+15);resetH=1;arrive=null;}}
+function visit(i){const[n,x,z,h,hd,pt]=PLACES[i];const keep=mode==='glide';setMode('fly');place(x,z,1e3,hd,pt);lastG=NaN;arrive={h,n,t:0,glide:keep};say(n);cv.focus();}
+let arrive=null;function settleIn(dt){if(!arrive)return;const p=cam.position;tiles.update(p.x,p.z,arrive.h);const g=tiles.ground(p.x,p.z);if(g===g){p.y=lastG=g;p.y=Math.max(g+arrive.h,topAt(p.x,p.z)+15);resetH=1;const gl=arrive.glide;arrive=null;if(gl)setMode('glide');}}
 PLACES.forEach((q,i)=>{const b=document.createElement('button');b.textContent=q[0];b.onclick=()=>visit(i);$('go').append(b);});
 
 // ---- wind sound, off until asked for
@@ -350,7 +356,7 @@ function tick(t){requestAnimationFrame(tick);if(!ready)return;const raw=(t-last)
   if(gain){const v=vel.length();gain.gain.value=clamp(.05+v/600+Math.hypot(...cur.wind)*.012,0,.6)*(.85+.15*Math.sin(time*.7));filt.frequency.value=Math.min(1400,220+v*3);}
   if(raw<.25){acc+=raw;cnt++;}if(cnt>=40){const m=acc/cnt,q=QUAL[qi];acc=cnt=0;if(!noAdapt&&++settle>1&&q.min<q.max){const s=m>q.ms*1.12?scale*clamp(Math.sqrt(q.ms/m),.75,.97):m<q.ms*.8?scale*1.07:scale,z=clamp(s,q.min,q.max);if(Math.abs(z-scale)>.015){scale=z;resize();}}}}
 let noAdapt=false;
-$('start').onclick=()=>{$('intro').hidden=true;$('hud').hidden=false;flying=true;cv.focus();if(matchMedia('(pointer:fine)').matches)try{cv.requestPointerLock()?.catch?.(()=>{});}catch{}
+$('start').onclick=()=>{$('intro').hidden=true;$('hud').hidden=false;flying=true;cv.focus();if(arrive)arrive.glide=true;else setMode('glide');if(matchMedia('(pointer:fine)').matches)try{cv.requestPointerLock()?.catch?.(()=>{});}catch{}
   if(LOW)try{document.documentElement.requestFullscreen?.({navigationUI:'hide'})?.catch?.(()=>{});}catch{}};
 $('gfx').onclick=()=>{setQ(qi+1);cv.focus();};setQ(0);place(PLACES[0][1],PLACES[0][2],250,PLACES[0][4],PLACES[0][5]);setWx(0,true);
 window.world={cam,look(y,p){yaw=yawT=y;pitch=pitchT=p;},place,setWx,draw,groundAt,get ready(){return ready},get scale(){return scale},set adapt(v){noAdapt=!v},setQ,setWalk,setMode,get mode(){return mode},modes:()=>modes,vehicles:()=>vehicles,topAt,foot,visit,get tiles(){return tiles},get trees(){return trees},city,get arrive(){return arrive},get walk(){return{walking,grounded,swim,eye,lift}},expo:()=>{const b=new Uint16Array(4);R.readRenderTargetPixels(expo[ei],0,0,1,1,b);return [...b].map(T.DataUtils.fromHalfFloat);},U,WX,R,finish(){wt=1;cur=structuredClone(to);}};

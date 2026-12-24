@@ -10,7 +10,7 @@ The `gh-pages` branch is the site itself. This branch holds the page source (`we
 
 ## Controls
 
-Mouse look. `F` walk/fly, `V` drive, `P` motor paraglider, `C` driver or chase view, `1`-`4` weather, `G` graphics quality, `M` sound, `H` hide display.
+Starts with the motor paraglider: `W` climb, `S` descend, `A`/`D` turn, `Space` brake to land. `V` drive, `F` walk or free flight, `P` paraglider, `C` pilot, driver or chase view, `1`-`4` weather, `G` graphics quality, `M` sound, `H` hide display. The keys for each mode are shown on the right. Phones get touch controls.
 
 ## Rebuild the data
 
