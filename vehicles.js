@@ -16,9 +16,19 @@ const red=rgb(.19,.001,.005,5), led=rgb(1,.006,.003,6), drl=rgb(.7,.87,1,7)
 const interior=rgb(.026,.029,.035,8), hide=rgb(.044,.045,.047,8)
 const steel=rgb(.13,.135,.14,3), rubber=rgb(.022,.021,.02,9),tyre=rgb(.018,.017,.016,10)
 const cloth=rgb(.019,.032,.054,11),orange=rgb(.89,.123,.009,11),white=rgb(.8,.81,.76,4)
-const plate=rgb(1,1,1,12),screen=rgb(1,1,1,13),visor=rgb(.022,.054,.074,14)
+const plate=rgb(1,1,1,12),screen=rgb(1,1,1,13),visor=rgb(.022,.054,.074,14),nav=rgb(1,1,1,15)
 
-const vertex=`
+// Pull the near clip plane in for the cockpit and harness. The remap is
+// continuous and monotone, and is the identity beyond four near distances.
+// World position and distance alpha always refer to the unmodified model.
+const clip=`
+uniform float insideView;
+vec4 nearField(vec4 p){
+  if(insideView>.5 && p.z<.5*p.w)
+    p.z=.5*p.w+.27*(p.z-.5*p.w);
+  return p;
+}`
+const vertex=clip+`
 attribute vec4 finish;
 attribute float cavity;
 varying vec3 wp,wn;
@@ -30,14 +40,14 @@ void main(){
   wn=(vec4(normalMatrix*normal,0.)*viewMatrix).xyz;
   surface=finish; occ=cavity;
   if(finish.a==1.)occ*=mix(.47,1.,smoothstep(.15,.80,position.y)); st=uv;
-  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+  gl_Position=nearField(projectionMatrix*modelViewMatrix*vec4(position,1.));
 }`
 const fragment=`
 varying vec3 wp,wn;
 varying vec2 st;
 varying float occ;
 flat varying vec4 surface;
-uniform float lamps,cockpit;
+uniform float lamps,insideView,roadSpeed;
 uniform sampler2D details;
 vec3 surroundings(vec3 r,float sun){
   vec3 d=normalize(vec3(r.x,max(.018,r.y),r.z));
@@ -45,7 +55,7 @@ vec3 surroundings(vec3 r,float sun){
   vec3 earth=vec3(.11,.099,.084)*(uSunE*sat(uSun.y)*sun+uSkyE)/PI;
   // A broken skyline and the dark band of road reflected in the lower doors.
   float a=atan(r.x,r.z);
-  float h=.035+.105*pow(.5+.5*sin(a*7.+.4*sin(a*23.)),3.);
+  float h=.035+.105*pow(sat(.5+.5*sin(a*7.+.4*sin(a*23.))),3.);
   float walls=h1(floor(a*7.));
   h+=.049*walls;
   float sunward=sat(dot(d,uSun));
@@ -65,9 +75,13 @@ void main(){
   vec3 a=surface.rgb;
   float ao=occ;
   if(k==2){
-    if(cockpit>.5 || fract(ign()+.48*step(0.,N.z+N.x))<(.31-.25*f)) discard;
+    if(insideView>.5 || fract(ign()+.48*step(0.,N.z+N.x))<(.31-.25*f)) discard;
   }
-  if(k==8){sun*=.14;ao*=.46;}
+  if(k==8){sun*=.16;ao*=.56;}
+  if(k==11){
+    float wrinkle=sin(14.*st.y+3.*sin(18.*st.x))*sin(55.*st.y+5.*sin(6.*st.x));
+    a*=.96+.06*wrinkle;
+  }
   if(k==9||k==10){
     float groove=1.;
     if(k==10){
@@ -80,7 +94,7 @@ void main(){
     float grain=h2(floor(st*vec2(260.,175.))).x;
     a*=.90+.2*grain;
   }
-  if(k==12||k==13){
+  if(k==12||k==13||k==15){
     vec3 ink=texture2D(details,st).rgb;
     a=ink*ink;
   }
@@ -100,16 +114,24 @@ void main(){
       c+=a*skyLight(N,ao)*.026;
     }
     if(k==2)c=c*.16+env*(.094+.72*f);
-    if(k==3)c=mix(c*.63,env*(.86+.14*f),.67);
+    if(k==3)c=mix(c*.77,env*(.86+.14*f),.55);
     if(k==4)c+=env*F*.57;
     if(k==5)c=c*.51+env*F*.73+vec3(.12,.001,.002);
     if(k==14)c=c*.22+env*vec3(.45,.68,.78);
     float power=k==3?320.:(k==4?140.:1250.);
-    c+=uSunE*sun*pow(rs,power)*(k==4?.42:7.)*ao;
+    c+=uSunE*sun*pow(rs,power)*(k==4 ? .42:7.)*ao;
   }else if(k!=8)c+=uSunE*sun*pow(rs,42.)*.022*ao;
   if(k==6)c=a*(.84+lamps*17.)+c*.23;
   if(k==7)c=a*3.4+c*.35;
-  if(k==13)c=a*2.35;
+  if(k==13||k==15)c=a*2.15;
+  if(k==13){
+    vec2 p=vec2(st.x*1024.,(1.-st.y)*1024.)-vec2(st.x<.5?167.:857.,369.);
+    float kmh=abs(roadSpeed)*3.6;
+    float angle=2.38+min(4.7,st.x<.5 ? .38+.012*kmh:kmh*.0188);
+    vec2 t=vec2(cos(angle),sin(angle));
+    float l=clamp(dot(t,p),-9.,109.);
+    c=mix(c,vec3(3.4,.046,.006),1.-smoothstep(2.,4.,length(p-t*l)));
+  }
   gl_FragColor=vec4(fog(c,wp,V,dist),min(dist,60000.));
 }`
 
@@ -124,7 +146,11 @@ class Batch {
       const row=rows[j],p=row[i],u=i/nu,v=j/nv
       const du=sub(row[i===nu?(wrap?1:nu):i+1],row[i===0?(wrap?nu-1:0):i-1])
       const dv=sub(rows[min(nv,j+1)][i],rows[max(0,j-1)][i])
-      const n=unit(cross(du,dv))
+      let n=unit(cross(du,dv))
+      if(n[0]===0&&n[1]===0&&n[2]===0){
+        const prev=this.n.length-3
+        n=i+j>0?this.n.slice(prev,prev+3):Y
+      }
       this.p.push(...p);this.n.push(...n);this.f.push(...mat.slice(0,4))
       this.ao.push(mat[4]);this.uv.push(...(tex?tex(u,v):[u,v]))
       if(i<nu&&j<nv){
@@ -181,13 +207,13 @@ class Batch {
 }
 
 function atlas(T){
-  const c=typeof document!=='undefined'?document.createElement('canvas'):typeof OffscreenCanvas!=='undefined'?new OffscreenCanvas(1024,512):null
-  if(!c){
+  const c=typeof document!=='undefined'?document.createElement('canvas'):typeof OffscreenCanvas!=='undefined'?new OffscreenCanvas(1024,1024):null
+  const p=c?.getContext('2d')
+  if(!p){
     const t=new T.DataTexture(new Uint8Array([210,210,210,255]),1,1)
     t.needsUpdate=true;return t
   }
-  c.width=1024;c.height=512
-  const p=c.getContext('2d')
+  c.width=1024;c.height=1024
   p.fillStyle='#0b1016';p.fillRect(0,0,1024,512)
   p.fillStyle='#f0f0e9';p.fillRect(6,6,1012,200)
   p.fillStyle='#073991';p.fillRect(6,6,98,200)
@@ -207,14 +233,36 @@ function atlas(T){
       p.strokeStyle=j>42?'#f33124':'#daedf7';p.lineWidth=j%5?2:5
       const line=(r,s)=>{p.beginPath();p.moveTo(x+r*cos(a),y+r*sin(a));p.lineTo(x+s*cos(a),y+s*sin(a));p.stroke()}
       line(j%5?119:108,126)
-      if(!(j%5)){p.fillStyle='#fff';p.font='20px sans-serif';p.fillText(String(j*(x<500?.2:5)),x+93*cos(a),y+93*sin(a)+7)}
-      if(j===(x<500?13:10)){p.strokeStyle='#ff4026';p.lineWidth=5;line(0,108)}
+      if(!(j%5)){p.fillStyle='#fff';p.font='20px sans-serif';p.fillText(String(j*(x<500 ? .2:5)),x+93*cos(a),y+93*sin(a)+7)}
+
     }
     p.fillStyle='#a5d8ff';p.font='18px sans-serif';p.fillText(x<500?'×1000':'km/h',x,453)
   }
   p.fillStyle='#e2f6ff';p.font='bold 68px sans-serif';p.fillText('D',512,336)
   p.font='28px sans-serif';p.fillText('Würzburg',512,393)
   p.fillStyle='#4cf8cc';p.fillRect(378,432,268,4)
+  // A low-luminance navigation display in the bottom half of the same atlas.
+  p.save();p.beginPath();p.rect(0,512,1024,512);p.clip()
+  p.fillStyle='#192334';p.fillRect(0,512,1024,512)
+  const stroke=(color,width,points)=>{
+    p.strokeStyle=color;p.lineWidth=width;p.beginPath();p.moveTo(...points[0])
+    for(const a of points.slice(1))p.lineTo(...a)
+    p.stroke()
+  }
+  for(let i=0;i<18;i++){
+    stroke('#354255',6,[[i*77-163,519],[i*77-367,1024]])
+    stroke('#354255',6,[[0,201+59*i],[1024,591+59*i]])
+  }
+  stroke('#256791',69,[[229,514],[344,633],[342,759],[293,857],[188,1024]])
+  stroke('#63707a',19,[[0,909],[264,701],[604,638],[763,683],[1024,869]])
+  stroke('#63707a',17,[[103,514],[161,702],[292,880],[754,1024]])
+  stroke('#51d5ed',17,[[528,1024],[518,854],[604,638],[763,683],[889,517]])
+  stroke('white',21,[[475,897],[515,805],[564,895],[517,876],[475,897]])
+  p.fillStyle='#0c1521';p.fillRect(3,513,425,103);p.fillRect(913,513,111,511)
+  p.fillStyle='#e8f1ff';p.font='bold 54px sans-serif';p.fillText('Würzburg',206,589)
+  p.font='43px sans-serif';p.fillText('N',968,594)
+  for(const y of [713,821,927]){p.beginPath();p.arc(968,y,23,0,TAU);p.strokeStyle='#7fa3af';p.lineWidth=6;p.stroke()}
+  p.restore()
   const t=new T.CanvasTexture(c);t.anisotropy=4;return t
 }
 
@@ -227,7 +275,7 @@ const sidePoint=(s,z,v,offset=0)=>[s*(cabinX(z,v)+offset),lerp(belt(z),roofY(z),
 function wind(s,x,v){
   const z=windowZ(s,v),q=1-x*x
   return [x*cabinX(z,v),lerp(belt(z),roofY(z),v)+q*lerp(.028,.057,v),
-    z+s*q*((s<0?.126:.075)+.026*sin(PI*v))]
+    z+s*q*((s<0 ? .126:.075)+.026*sin(PI*v))]
 }
 function width(z,y){
   const d=belt(z)-y
@@ -238,14 +286,14 @@ function width(z,y){
 }
 function face(s,t,v,lift=0){
   const z=s*endZ,b=belt(z),y=lerp(.165,b,v),q=sqrt(max(0,1-t**4))
-  const aperture=s>0?.048*(1-smooth((abs(t)-.30)/.17))*smooth((v-.359)/.087)*(1-smooth((v-.578)/.095)):0
-  const shoulder=s>0?.029*Math.exp(-((v-.342)**2)/.0038)-.01*Math.exp(-((v-.24)**2)/.003):0
-  const depth=(s<0?.271:.265)+.037*sin(v*PI)-.037*(1-smooth(v/.17))-.047*smooth((v-.81)/.19)-aperture+shoulder
+  const aperture=s>0 ? .048*(1-smooth((abs(t)-.30)/.17))*smooth((v-.359)/.087)*(1-smooth((v-.578)/.095)):0
+  const shoulder=s>0 ? .029*Math.exp(-((v-.342)**2)/.0038)-.01*Math.exp(-((v-.24)**2)/.003):0
+  const depth=(s<0 ? .271:.265)+.037*sin(v*PI)-.037*(1-smooth(v/.17))-.047*smooth((v-.81)/.19)-aperture+shoulder
   return [width(z,y)*t,y+.028*(1-t*t)*v**4,s*(endZ+q*depth+lift)]
 }
 function deck(s,x,t){
   const a=face(s,x,1),b=wind(s,x,0),p=mix(a,b,t)
-  p[1]+=sin(PI*t)*(s<0?.035:.009)*(1-x*x)
+  p[1]+=sin(PI*t)*(s<0 ? .035:.009)*(1-x*x)
   if(s<0)p[1]+=.018*Math.exp(-((abs(x)-.73+.09*t)**2)/.008)*sin(PI*t)
   return p
 }
@@ -281,11 +329,17 @@ function shell(b){
     b.box(trim,[s*.85,.187,0],[.083,.095,1.98],.024)
     b.tube(paint,[[s*.871,.215,-.973],[s*.89,.224,-.83],[s*.89,.224,.80],[s*.871,.215,.973]],.022,7)
     for(const z of [-.92,.166,1.19]){
-      const at=t=>z+(z>1?-.243*(1-t)**2:z<0?.043*(1-t):-.034*t)
-      b.grid(seal,18,1,(u,v)=>{
-        const t=1-(1-u)**1.62,w=at(t)+.0055*(v-.5)
-        return skin(lerp(z>1?.342:.21,belt(w),t),w,.0038)
+      const at=t=>z+(z>1?-.243*(1-t)**2:z<0 ? .043*(1-t):-.034*t)
+      b.grid(seal,22,1,(u,v)=>{
+        const t=1-(1-u)**1.62,w=at(t)+.0063*(v-.5)
+        return skin(lerp(z>1 ? .342:.21,belt(w),t),w,.006)
       })
+    }
+    if(s>0){
+      seam(range(24,u=>{
+        const a=u*TAU
+        return skin(.805+.064*sin(a),1.473+.08*cos(a),.006)
+      }),.0028)
     }
     for(const z of [-.015,1.01]){
       const y=belt(z)-.107,w=width(z,y)
@@ -313,11 +367,14 @@ function shell(b){
     b.tube(black,outline,.014,5);b.tube(chrome,outline.map(p=>add(p,[s*.013,0,0])),.005,4)
     for(const z of [A,D])b.tube(interior,range(8,v=>sidePoint(s,z(v)-.018,v,-.025)),.043,6)
     // Mirror stalk, housing, inset glass and repeater.
-    b.rod(trim,[s*.817,.889,-.811],[s*.966,.955,-.755],.034)
-    b.ball(trim,[s*1.003,.969,-.752],[.132,.073,.092],12,7)
-    b.ball(paint,[s*1.002,.988,-.767],[.133,.063,.089],12,7)
-    b.ball(visor,[s*1.006,.971,-.695],[.113,.055,.041],12,6)
-    b.tube(drl,range(7,u=>[s*(1.025+.102*u),.965,-.755-.086*sqrt(1-.94*u*u)]),.004)
+    b.rod(trim,[s*.817,.889,-.811],[s*.904,.955,-.755],.034)
+    b.ball(trim,[s*.951,.969,-.741],[.12,.073,.091],14,8)
+    b.ball(paint,[s*.95,.988,-.767],[.121,.063,.089],12,7)
+    b.grid(visor,14,4,(u,v)=>{
+      const x=cos(TAU*u)*(v||.0001),y=sin(TAU*u)*(v||.0001)
+      return [s*(.956+.104*x),.971+.055*y,-.643-.023*v*v+.005*x]
+    },true)
+    b.tube(drl,range(7,u=>[s*(.975+.089*u),.965,-.755-.086*sqrt(1-.94*u*u)]),.004)
     b.tube(trim,range(12,t=>add(roof(.89*s,t),[0,.01,0])),.018,5)
     b.tube(steel,range(12,t=>add(roof(.89*s,t),[0,.018+.022*sin(PI*t)**.5,0])),.014,6)
     // Glass ends meet the side sheet metal exactly. A ceramic border hides the bond.
@@ -342,9 +399,17 @@ function shell(b){
   })
   b.tube(trim,range(22,t=>add(roof(t*2-1,1),[.037*(2*t-1),-.022,.152-.042*(2*t-1)**2])),.02)
   b.tube(led,range(10,t=>add(roof(t-.5,1),[.037*(t-.5),-.02,.169-.042*(t-.5)**2])),.011)
-  b.ball(paint,[0,1.471,1.047],[.035,.068,.116])
-  b.rod(trim,[.066,1.009,1.956],[-.356,1.045,1.868],.013)
+  b.grid(paint,10,5,(u,v)=>{
+    const r=(1-.999*v)**.43
+    return [.033*cos(TAU*u)*r,1.447+.066*v,1.057+.122*r*sin(TAU*u)+.067*v]
+  },true)
+  b.rod(trim,[.066,1.009,1.916],[.066,1.009,1.972],.023,10)
+  b.rod(trim,[.066,1.009,1.966],[-.326,1.044,1.909],.013)
   b.tube(black,range(10,u=>add(wind(1,-.82+.77*u,.16),[0,.002,.013])),.011)
+  for(const s of sides){
+    b.tube(trim,range(7,u=>add(wind(-1,s*.84*u,.065+.019*s*u),[0,.01,-.007])),.009,5)
+    b.rod(trim,wind(-1,s*.85,.033),wind(-1,s*.46,.088),.009,6)
+  }
   b.box(seal,[0,.212,0],[1.14,.122,4.22],.04)
   b.box(seal,[0,.229,0],[1.7,.117,1.936])
 }
@@ -376,24 +441,38 @@ function fascia(b,s){
       const lo=t=>.736-.144*smooth((abs(t)-.49)/.29)+.095*smooth((abs(t)-.91)/.09)
       const hi=t=>.809+.083*abs(t)
       patch(black,k*.324,k*.998,t=>lo(t)-.012,t=>hi(t)+.013,.009)
-      patch(red,k*.332,k*.996,lo,hi,.015)
-      line(led,k*.346,k*.98,t=>hi(t)-.026,.009,.022)
+      patch(red,k*.332,k*.999,lo,hi,.014)
+      line(led,k*.346,k*.996,t=>hi(t)-.026,.009,.022)
       line(led,k*.56,k*.971,t=>lo(t)+.037,.008,.023)
       patch(chrome,k*.43,k*.704,t=>lo(t)+.054,t=>lo(t)+.075,.021)
       for(let j=0;j<5;j++){
         const a=.748+j*.04
         patch(led,k*a,k*(a+.018),t=>lo(t)+.074,t=>hi(t)-.071,.021,2,1)
       }
-      for(const [material,r,o] of [[black,.082,.004],[red,.074,.009],[led,.008,.014]]){
-        b.grid(material,8,2,(u,v)=>{
-          const z=endZ-.278*u,y=.799+.026*u+(1-.94*u)*((2*v-1)*r+(material===led?.049:0))
-          return [k*(width(z,y)+o),y,z]
+      for(const [material,r,o] of [[black,.082,.009],[red,.074,.015],[led,.008,.022]]){
+        b.grid(material,8,5,(u,v)=>{
+          const z=endZ+.058-.332*u,y=.794+.022*u+(1-.94*u)*((2*v-1)*r+(material===led ? .049:0))
+          return [k*(width(min(endZ,z),y)+o-.009*max(0,(z-endZ)/.058)**2),y,z]
+        })
+      }
+      // Return the lamp around the shoulder rather than ending on the rear plane.
+      for(const [m,low,high,x] of [[black,.668,.906,.009],[red,.684,.89,.014],[led,.853,.877,.02]]){
+        b.grid(m,5,4,(u,v)=>{
+          const a=face(1,k*.982,lerp(low,high,v),x)
+          const y=.794+(m===led ? .049:(v-.5)*(m===red ? .148:.164))
+          const h=lerp(a[1],y,u),z=lerp(a[2],endZ+.026,u)
+          return [k*lerp(abs(a[0]),width(endZ,y)+x,u)+k*.006*sin(PI*u),h,z]
         })
       }
       b.box(steel,[k*.613,.232,2.184],[.213,.074,.09],.033)
       b.box(black,[k*.613,.234,2.199],[.192,.057,.083],.026)
     }
     line(steel,-.312,.312,.668,.007,.012)
+    for(const t of [-.846,-.48,.48,.846]){
+      const p=face(s,t,.27,.005)
+      b.ball(trim,p,[.012,.012,.006],8,5)
+      b.ball(paint,add(p,[0,0,.003]),[.009,.009,.006],8,4)
+    }
   }else{
     patch(black,-.622,.622,t=>.098+.058*abs(t),t=>.671-.85*t*t,.016,24,5)
     for(let j=0;j<6;j++){
@@ -405,8 +484,8 @@ function fascia(b,s){
       for(let j=0;j<3;j++)line(trim,k*.705,k*.91,t=>.24+.07*j+.28*(abs(t)-.68),.008,.026,4)
       const lo=t=>.613+.084*smooth((abs(t)-.46)/.33)
       const hi=t=>.742+.183*smooth((abs(t)-.36)/.49)
-      patch(trim,k*.337,k*.994,lo,hi,.019)
-      line(drl,k*.359,k*.969,t=>hi(t)-.026,.01,.029)
+      patch(trim,k*.337,k*.999,lo,hi,.012)
+      line(drl,k*.359,k*.994,t=>hi(t)-.026,.009,.022)
       for(const q of [.548,.688,.821]){
         const mid=t=>(lo(t)+hi(t))*.5-.011
         patch(steel,k*(q-.058),k*(q+.058),t=>mid(t)-.052,t=>mid(t)+.051,.023,4,2)
@@ -414,12 +493,27 @@ function fascia(b,s){
         line(drl,k*(q-.031),k*(q+.03),mid,.009,.032,3)
       }
       line(chrome,k*.376,k*.938,t=>lo(t)+.017,.006,.031)
+      b.grid(trim,8,4,(u,v)=>{
+        const z=-endZ-.067+.337*u,y=.588+.044*u+.057*(v*2-1)*(1-.97*u)
+        return [k*(width(max(-endZ,z),y)+.008-.012*max(0,(-endZ-z)/.067)**2),y,z]
+      })
+      for(const [m,low,high,x] of [[trim,.69,.928,.009],[drl,.881,.915,.015]]){
+        b.grid(m,5,3,(u,v)=>{
+          const a=face(-1,k*.979,lerp(low,high,v),x+.006)
+          const y=m===drl ? .624+.009*v:.588+.057*(v*2-1)
+          return [k*(lerp(abs(a[0]),width(-endZ,y)+x,u)+.006*sin(PI*u)),lerp(a[1],y,u),lerp(a[2],-endZ-.03,u)]
+        })
+      }
+      b.tube(drl,range(7,u=>{
+        const z=-endZ-.059+.29*u,y=.628+.008*u
+        return [k*(width(max(-endZ,z),y)+.014-.009*max(0,(-endZ-z)/.059)**2),y,z]
+      }),.0045,5)
     }
     patch(trim,-.35,.35,.683,.75,.014)
   }
-  const y=rear?.579:.426,z=rear?2.222:2.294
+  const y=rear ? .579:.426,z=rear?2.222:2.294
   b.box(trim,[0,y,s*(z-.024)],[.548,.132,.045],.012)
-  b.grid(plate,1,1,(u,v)=>[s*(u-.5)*.52,y+(v-.5)*.11,s*z],false,(u,v)=>[u,.585+.414*v])
+  b.grid(plate,1,1,(u,v)=>[s*(u-.5)*.52,y+(v-.5)*.11,s*z],false,(u,v)=>[u,.7925+.207*v])
 }
 
 function makeWheel(ctx,s){
@@ -435,7 +529,7 @@ function makeWheel(ctx,s){
   }
   lathe(trim,[[-.11,.232],[-.11,.20],[.085,.2],[.106,.215],[.11,.234]])
   lathe(chrome,[[.105,.205],[.115,.212],[.115,.226],[.108,.231]])
-  lathe(steel,[[.039,.176],[.067,.176],[.067,.085]],20)
+  lathe(rgb(.089,.094,.1,3,.43),[[.039,.176],[.067,.176],[.067,.085]],20)
   lathe(trim,[[.066,.099],[.076,.086],[.076,.02]],14)
   lathe(chrome,[[.074,.067],[.119,.053],[.124,.043],[.125,.001]],18)
   lathe(trim,[[.125,.034],[.127,.03],[.127,.001]],18)
@@ -450,7 +544,7 @@ function makeWheel(ctx,s){
       b.grid(chrome,2,1,(u,v)=>shape(u,v,.114))
       for(const v of [0,1])b.grid(steel,2,1,(u,w)=>shape(u,v,.114-.038*w))
     }
-    b.rod(black,polar(.121,.042,a),polar(.126,.042,a),.008,5,false)
+    b.rod(black,polar(.121,.042,a),polar(.126,.042,a),.008,5)
     for(let j=0;j<4;j++){
       const t=a+j*TAU/20
       b.grid(black,1,1,(u,v)=>polar(.0676,.144+.009*v,t+.05*u))
@@ -472,7 +566,7 @@ function cabin(ctx,b,parent){
     b.box(interior,[s*.804,.831,.226],[.089,.046,2.55],.022)
     b.tube(steel,[[s*.742,.776,-.616],[s*.736,.754,-.534],[s*.742,.754,-.421]],.011)
     for(let j=0;j<2;j++){
-      const z=j?.961:.036,x=.371*s
+      const z=j ? .961:.036,x=.371*s
       b.box(hide,[x,.445,z-.147],[.524,.13,.514],.058)
       b.box(hide,[x,.724,z+.131],[.465,.543,.172],.079,[X,[0,.978,.208],[0,-.208,.978]])
       for(const k of sides){
@@ -483,6 +577,15 @@ function cabin(ctx,b,parent){
     }
   }
   // Instrument binnacle and dash pad. The console faces slope back under the glass.
+  b.grid(interior,16,5,(u,v)=>{
+    const x=u*2-1,p=wind(-1,x,.014)
+    return mix(add(p,[0,-.006,.008]),[.803*x,.835,-.786],v)
+  })
+  b.grid(interior,16,3,(u,v)=>{
+    const x=u*2-1
+    return add(wind(-1,x,.934+.066*v),[0,-.012,.011])
+  })
+  b.tube(trim,range(16,u=>add(wind(-1,u*2-1,.933),[0,-.011,.012])),.008,5)
   b.box(interior,[0,.567,-.968],[1.613,.501,.45],.081)
   b.box(interior,[0,.775,-.914],[1.647,.163,.526],.065)
   b.tube(trim,range(20,u=>[1.54*(u-.5),.786,-.656-.068*(2*u-1)**2]),.017)
@@ -490,23 +593,25 @@ function cabin(ctx,b,parent){
   b.box(black,[-.373,.86,-.799],[.537,.18,.313],.078)
   b.box(interior,[-.373,.938,-.747],[.522,.052,.252],.024)
   b.box(trim,[-.373,.864,-.646],[.466,.16,.049],.019)
-  b.grid(screen,1,1,(u,v)=>[-.373+.432*(u-.5),.802+.124*v,-.612-.008*v],false,(u,v)=>[u,.003+.568*v])
+  b.grid(screen,1,1,(u,v)=>[-.373+.432*(u-.5),.802+.124*v,-.612-.008*v],false,(u,v)=>[u,.5015+.284*v])
   for(const x of [-.694,.005,.632]){
-    const w=x===.005?.26:.128, z=-.639-.04*abs(x)
+    const w=x===.005 ? .26:.128, z=-.639-.04*abs(x)
     b.box(black,[x,.73,z],[w,.07,.046],.013)
     for(let i=0;i<4;i++)b.box(trim,[x,.709+.014*i,z+.023],[w-.008,.005,.008])
     b.box(steel,[x,.739,z+.026],[.038,.009,.009])
   }
+  for(let i=0;i<6;i++)b.box(black,[-.065+i*.036,.773,-.635],[.03,.014,.009])
+  b.box(red,[.007,.773,-.63],[.02,.011,.003])
   b.box(trim,[.025,.852,-.674],[.255,.155,.069],.021)
-  b.box(visor,[.025,.853,-.635],[.231,.131,.012],.005)
+  b.grid(nav,1,1,(u,v)=>[.025+.233*(u-.5),.791+v*.122,-.636],false,(u,v)=>[u,.004+.492*v])
   b.box(interior,[0,.492,-.218],[.244,.238,.87],.056)
   for(const x of [-.093,.093])b.rod(steel,[x,.634,-.645],[x,.634,-.59],.028)
   b.rod(black,[0,.592,-.35],[0,.697,-.333],.021)
   b.ball(hide,[0,.705,-.333],[.041,.039,.043])
   b.rod(trim,[0,1.368,-.393],[0,1.276,-.338],.016)
   b.box(trim,[0,1.268,-.343],[.237,.072,.036],.017)
-  b.box(visor,[0,1.268,-.322],[.216,.056,.009],.004)
-  const column=[-.373,.769,-.407]
+  b.grid(visor,6,2,(u,v)=>[(u-.5)*.216,1.268+(v-.5)*.056,-.319+.005*(.5-u)+.005*(v-.5)])
+  const column=[-.373,.81,-.466]
   b.rod(interior,[-.373,.69,-.728],column,.062,14)
   for(const s of sides)b.rod(trim,[-.373,.747,-.514],[-.373+.166*s,.774,-.49],.012)
   const wheel=new Batch(ctx)
@@ -538,7 +643,8 @@ function buildCar(ctx,root){
   return state=>{
     const {x,y,z,yaw=0,pitch=0,roll=0,brake=0,wheel=0,steer=0,firstPerson=false}=state
     root.position.set(x,y,z);root.rotation.set(pitch,yaw,-roll,'YXZ')
-    ctx.mat.uniforms.lamps.value=brake;ctx.mat.uniforms.cockpit.value=+firstPerson
+    ctx.mat.uniforms.roadSpeed.value=state.speed||0
+    ctx.mat.uniforms.lamps.value=brake;ctx.insideView.value=+firstPerson
     steering.rotation.z=steer*12
     for(const w of wheels){
       if(w.front)w.hub.rotation.y=steer
@@ -559,7 +665,15 @@ const shadowFragment=`
 varying vec3 wp;
 uniform vec3 origin;
 uniform vec2 rot;
-uniform float heightFade,mode,tilt,incidence;
+uniform float heightFade,mode,footContact,stepPhase;
+uniform vec4 span[17];
+// Signed distance to the projected boundary, ignoring internal cell edges.
+void edgeDist(vec2 p,vec2 a,vec2 b,inout float dd,inout float side){
+  vec2 e=b-a,v=p-a;
+  vec2 r=v-e*clamp(dot(v,e)/max(1.e-7,dot(e,e)),0.,1.);
+  dd=min(dd,dot(r,r));
+  if((a.y>p.y)!=(b.y>p.y) && (v.x*e.y-v.y*e.x)*e.y<0.)side=-side;
+}
 float rounded(vec2 p,vec2 size,float r){
   vec2 q=abs(p)-size+r;
   return length(max(q,0.))+min(0.,max(q.x,q.y))-r;
@@ -585,18 +699,23 @@ void main(){
     float d=length(p+1.12*l-vec2(0.,.23))-.53;
     for(int i=0;i<5;i++)d=min(d,length(p+l*(.25+.35*float(i)))-.28);
     shadow=.59*soft(d,w);
-  }else{
-    // Project the curved span as a strip of overlapping chord sections.
-    float d=100.;
-    float w=.28+.013*max(0.,origin.y-wp.y);
-    for(int i=0;i<=24;i++){
-      float t=float(i)/12.-1.;
-      float x=5.25*t,h=5.68-2.08*t*t;
-      float y=1.28+h*cos(tilt)-x*sin(tilt);
-      vec2 q=p+l*y-vec2(x*cos(tilt)+h*sin(tilt),.53*t*t+incidence*h);
-      d=min(d,rounded(q,vec2(.38,1.36-.78*t*t),.30));
+    if(footContact>.5){
+      for(int i=0;i<2;i++){
+        float k=float(i*2-1);
+        vec2 foot=vec2(.135*k,-.247*k*sin(stepPhase)-.046);
+        float contact=soft(rounded(p-foot,vec2(.103,.178),.072),.079);
+        shadow=max(shadow,.83*contact*(stepPhase==0.?1.:1.-smoothstep(.0,.48,k*cos(stepPhase))));
+      }
     }
-    shadow=.48*soft(d,w);
+  }else{
+    float w=.24+.012*max(0.,origin.y-wp.y),dd=100.,side=1.;
+    edgeDist(p,span[0].xy,span[0].zw,dd,side);
+    edgeDist(p,span[16].xy,span[16].zw,dd,side);
+    for(int i=1;i<=16;i++){
+      edgeDist(p,span[i-1].xy,span[i].xy,dd,side);
+      edgeDist(p,span[i-1].zw,span[i].zw,dd,side);
+    }
+    shadow=.49*soft(sqrt(dd)*side,w);
   }
   float k=1.-shadow*heightFade*sunAt(wp)*cloudShadow(wp)*sunK();
   gl_FragColor=vec4(vec3(k),min(length(wp-uCam),60000.));
@@ -606,8 +725,9 @@ function receiver(ctx,parent,mode,nx,nz){
   const g=new T.PlaneGeometry(1,1,nx-1,nz-1),pos=g.attributes.position
   pos.setUsage(T.DynamicDrawUsage)
   const origin=new T.Vector3(),rot=new T.Vector2()
+  const span=new Float32Array(68),turn=new T.Euler(),pt=new T.Vector3()
   const mat=ctx.shader(shadowVertex,shadowFragment,{
-    mode:{value:mode},origin:{value:origin},rot:{value:rot},tilt:{value:0},incidence:{value:0},heightFade:{value:1}
+    mode:{value:mode},footContact:{value:0},stepPhase:{value:0},origin:{value:origin},rot:{value:rot},span:{value:span},heightFade:{value:1}
   },{
     blending:T.CustomBlending,blendSrc:T.ZeroFactor,blendDst:T.SrcColorFactor,
     blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneFactor,depthWrite:false,
@@ -622,16 +742,32 @@ function receiver(ctx,parent,mode,nx,nz){
     const c=cos(yaw),s=sin(yaw)
     rot.set(c,s);origin.set(x,y,z)
     const alt=mode?max(0,y-groundAt(x,z)):0
-    const fade=1-smooth((alt-110)/40)
+    const fade=1-smooth((alt-130)/48)
     if(!fade){mesh.visible=false;return}
-    mat.uniforms.heightFade.value=fade;mat.uniforms.tilt.value=bank;mat.uniforms.incidence.value=pitch
+    mat.uniforms.heightFade.value=fade
+    mat.uniforms.footContact.value=+(!state.airborne)
+    mat.uniforms.stepPhase.value=state.run||0
+    if(mode===2){
+      turn.set(pitch,0,-bank,'ZXY')
+      for(let j=0;j<=16;j++){
+        const t=j/8-1
+        for(let edge=0;edge<2;edge++){
+          const q=edge?1:.012
+          const pull=brakeWeight(t,q)*lerp(state.brakeL||0,state.brakeR||0,smooth(.5+2.7*t))
+          pt.fromArray(foil(t,q,-1))
+          pt.y-=.59*pull;pt.z-=.15*pull;pt.applyEuler(turn);pt.y+=pivot
+          const at=4*j+edge*2
+          span[at]=pt.x-pt.y*(c*lx-s*lz);span[at+1]=pt.z-pt.y*(s*lx+c*lz)
+        }
+      }
+    }
     const wing=mode===2,h=wing?1.28+4.8*cos(bank):mode?1:.75
     const bx=wing?4.8*sin(bank):0,bz=wing?4.8*pitch:0
     const ax=x+c*bx+s*bz,az=z-s*bx+c*bz
     let drop=alt+h
     if(mode)for(let i=0;i<2;i++)drop=y+h-groundAt(ax-lx*drop,az-lz*drop)
     const cx=ax-drop*lx,cz=az-drop*lz
-    const spread=wing?1.55+5.25*abs(sin(bank)):.94
+    const spread=wing?1.55+5.12*abs(sin(bank)):.94
     const margin=mode?alt*.015:0
     const rx=(wing?6.55:mode?1.21:1.55)+margin+abs(c*lx-s*lz)*spread
     const rz=(wing?2.45:mode?1.22:2.79)+margin+abs(s*lx+c*lz)*spread
@@ -655,11 +791,16 @@ export class Vehicles {
       vertexShader,fragmentShader:kitGLSL+fragment,side:T.DoubleSide,
       uniforms:{...uniforms,...own},...opts
     })
-    const mat=shader(vertex,fragment,{lamps:{value:0},cockpit:{value:0},details:{value:this.texture}})
-    const ctx={T,uniforms,shader,mat,groundAt}
+    const context=()=>{
+      const insideView={value:0}
+      const material=(v,f,own)=>shader(v,f,{insideView,...own})
+      const mat=material(vertex,fragment,{lamps:{value:0},roadSpeed:{value:0},details:{value:this.texture}})
+      return {T,mat,shader:material,insideView}
+    }
+    const ctx={T,shader,uniforms,groundAt}
     this.carBody=car;this.airframe=glider
-    this.updateCar=buildCar(ctx,car)
-    this.updateGlider=buildGlider(ctx,glider)
+    this.updateCar=buildCar(context(),car)
+    this.updateGlider=buildGlider(context(),glider)
     this.castCar=receiver(ctx,this.root,0,8,11)
     this.castPilot=receiver(ctx,this.root,1,6,6)
     this.castWing=receiver(ctx,this.root,2,11,6)
@@ -691,7 +832,7 @@ const cells=48,pivot=1.28
 function foil(t,q,side,billow=0){
   const u=abs(t), tip=u**2.5
   const chord=2.79-.61*u*u-.94*u**8
-  const x=5.25*sin(t*1.12)/sin(1.12)
+  const x=5.12*sin(t*1.12)/sin(1.12)
   const camber=.033+.059*sin(PI*q**.74)+.031*q
   const depth=(.2969*sqrt(q)-.126*q-.3516*q*q+.2843*q**3-.1036*q**4)*.69
   const dy=chord*(camber+side*(depth+.0108*billow*sin(PI*q)**.43))
@@ -699,7 +840,7 @@ function foil(t,q,side,billow=0){
   return [x+dy*sin(slope),5.58-2.05*tip+dy*cos(slope),chord*(q-.48)+.54*u*u]
 }
 const brakeWeight=(t,q)=>smooth((q-.636)/.364)*(.16+.84*sin(abs(t)*2.65)**1.48)
-const wingVertex=`
+const wingVertex=clip+`
 attribute vec2 pull;
 attribute float skinSide;
 uniform vec2 brakes;
@@ -713,7 +854,7 @@ void main(){
   wp=(modelMatrix*vec4(p,1.)).xyz;
   wn=(vec4(normalMatrix*n,0.)*viewMatrix).xyz;
   st=uv;layer=skinSide;
-  gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+  gl_Position=nearField(projectionMatrix*modelViewMatrix*vec4(p,1.));
 }`
 const wingFragment=`
 varying vec3 wp,wn;
@@ -741,6 +882,9 @@ void main(){
   float sun=sunAt(wp)*cloudShadow(wp)*sunK();
   float nl=dot(N,uSun);
   float light=.89*sat(nl)+.64*sat(-nl)+.12;
+  // A narrow double-thickness hem borders each inlet.
+  if((layer>0. && q<.017)||(layer==-1. && q<.057))panel*=.72;
+  if(layer==0.)panel*=.72+.28*smoothstep(.04,.16,q);
   if(layer<0.)light*=.92-.24*seam;
   if(layer==0.)panel*=.35;
   if(layer< -1.5)panel*=.15;
@@ -752,16 +896,16 @@ function buildWing(ctx,rig,brakes){
   const b=new Batch(ctx),pull=[],skin=[]
   const knots=[.009,.014,.026,.049,.077,.115,.167,.235,.31,.405,.51,.61,.697,.768,.832,.89,.937,.977,1]
   function patch(side,n,m,fn){
-    const base=b.p.length/3,uv=[]
+    const uv=[]
     for(let j=0;j<=m;j++)for(let i=0;i<=n;i++){
       const [t,q,s,bulge]=fn(i/n,j/m,i,j)
       const w=brakeWeight(t,q)
-      pull.push(t<0?w:0,t>0?w:0);skin.push(side)
+      const blend=smooth(.5+2.7*t)
+      pull.push(w*(1-blend),w*blend);skin.push(side)
       uv.push([t,q,foil(t,q,s,bulge)])
     }
     const at=(u,v)=>uv[Math.round(v*m)*(n+1)+Math.round(u*n)]
     b.grid(white,n,m,(u,v)=>at(u,v)[2],false,(u,v)=>at(u,v).slice(0,2))
-    if(base+uv.length!==skin.length)throw Error('wing patch')
   }
   for(const s of sides){
     const q=s>0?knots:knots.slice(3)
@@ -780,7 +924,7 @@ function buildWing(ctx,rig,brakes){
   m.frustumCulled=false
 }
 
-const lineVertex=`
+const lineVertex=clip+`
 attribute vec3 endpoint;
 attribute vec4 wire;
 uniform float bufferHeight;
@@ -793,11 +937,11 @@ void main(){
   vec2 n=normalize(vec2(-direction.y,direction.x)+vec2(.0000001));
   float pixel=max(.00001,-2.*a.z/(projectionMatrix[1][1]*bufferHeight));
   float r=abs(wire.w);
-  coverage=clamp(r/(pixel*.57),.47,1.);
+  coverage=clamp(r/(pixel*.57),.63,1.);
   a.xy+=sign(wire.w)*n*max(r,pixel*.57);
   wp=(modelMatrix*vec4(position,1.)).xyz;
   tint=wire.rgb;
-  gl_Position=projectionMatrix*a;
+  gl_Position=nearField(projectionMatrix*a);
 }`
 const lineFragment=`
 varying vec3 wp,tint;
@@ -842,10 +986,10 @@ function cords(ctx,parent){
 }
 
 function suspension(ctx,rig){
-  const ropes=cords(ctx,rig),b=new Batch(ctx),moving=[]
+  const ropes=cords(ctx,rig),b=new Batch(ctx),moving=[],anchors=[]
   const colors=[[.51,.045,.014],[.047,.091,.122],[.078,.071,.058],[.83,.412,.018]]
   for(const s of sides){
-    const foot=[s*.265,-.153,-.095]
+    const foot=[s*.265,-.153,-.095],start=b.p.length/3
     b.tube(chrome,range(16,u=>add(foot,[0,.058*sin(u*TAU),.036*cos(u*TAU)])),.006)
     for(let row=0;row<4;row++){
       const q=[.11,.346,.659,1][row],color=colors[row]
@@ -866,18 +1010,33 @@ function suspension(ctx,rig){
           for(const k of [1,3]){
             const t=s*(group*8+4*j+k)/24,tip=foil(t,q,-1)
             const index=ropes.connect(fork,tip,color,.00095)
-            if(row===3)moving.push({index,s,fork,tip,w:brakeWeight(t,q)})
+            if(row===3)moving.push({index,s,fork,tip,t,w:brakeWeight(t,q)})
           }
         }
       }
     }
+    anchors.push({foot,start,stop:b.p.length/3})
   }
-  b.mesh(rig)
+  // The straps swing at the upper links, their lower rings stay on the
+  // harness, and the control cascade terminates at the moving glove.
+  const straps=b.mesh(rig),pos=straps.geometry.attributes.position
+  const rest=pos.array.slice(),shift=new ctx.T.Vector3()
+  pos.setUsage(ctx.T.DynamicDrawUsage);straps.frustumCulled=false
   const set=ropes.finish()
-  return (s,hand,brake)=>{
+  return (s,hand,left,right,inverse)=>{
+    const {foot,start,stop}=anchors[s<0?0:1]
+    shift.fromArray(foot).applyQuaternion(inverse)
+    for(let i=start;i<stop;i++){
+      const j=3*i,w=clamp((.642-rest[j+1])/.742)
+      pos.setXYZ(i,rest[j]+w*(shift.x-foot[0]),rest[j+1]+w*(shift.y-foot[1]),rest[j+2]+w*(shift.z-foot[2]))
+    }
+    pos.needsUpdate=true
     for(const m of moving)if(m.s===s){
       if(m.branch)set(m.index,hand,m.branch)
-      else set(m.index,m.fork,add(m.tip,[0,-.59*m.w*brake,-.15*m.w*brake]))
+      else {
+        const w=m.w*lerp(left,right,smooth(.5+2.7*m.t))
+        set(m.index,m.fork,add(m.tip,[0,-.59*w,-.15*w]))
+      }
     }
   }
 }
@@ -972,16 +1131,18 @@ function pilotBody(ctx,parent){
     [.804,.157,.121,.023],[.923,.188,.139,.02],[1.025,.16,.126,.026],
     [1.057,.184,.151,.02],[1.099,.174,.145,.012],[1.127,.188,.139,.014],
     [1.263,.204,.147,0],[1.359,.223,.139,-.004],[1.41,.212,.126,-.007],
-    [1.463,.13,.105,-.011],[1.49,.085,.081,-.019]]
+    [1.463,.13,.105,-.011],[1.49,.085,.081,-.019],[1.496,.001,.001,-.019]]
   b.grid(jacket,22,body.length-1,(u,v,i,j)=>{
     const [y,rx,rz,z]=body[j]
     return [rx*sin(TAU*u),y,z+rz*cos(TAU*u)]
   },true)
-  b.rod(cloth,[0,1.423,-.014],[0,1.554,-.04],.093,13)
-  b.rod(orange,[0,1.425,-.014],[0,1.482,-.02],.113,16)
   b.tube(black,body.slice(2).map(([y,rx,rz,z])=>[0,y,z-rz]),.006)
   b.box(cloth,[0,.852,.075],[.438,.176,.386],.076)
-  b.box(trim,[0,.811,-.102],[.453,.084,.456],.039)
+  const seat=new Batch(ctx)
+  seat.box(trim,[0,0,-.116],[.453,.084,.456],.039)
+  for(const s of sides)seat.rod(trim,[s*.18,.006,-.318],[s*.264,.296,-.117],.017)
+  const pan=seat.mesh(parent)
+  pan.position.set(0,.811,.014)
   b.box(trim,[0,1.133,.163],[.439,.671,.16],.075)
   b.box(black,[0,1.061,-.013],[.418,.093,.299],.043)
   b.box(steel,[0,1.063,-.168],[.082,.052,.014],.006)
@@ -990,9 +1151,10 @@ function pilotBody(ctx,parent){
       [s*.136,1.449,-.078],[s*.143,1.463,.044],[s*.141,1.408,.152]]
     b.tube(black,strap,.041,10)
     b.tube(cloth,strap.map(a=>add(a,[s*.023,0,-.013])),.024)
+    b.tube(steel,strap.slice(0,4).map(a=>add(a,[s*.022,0,-.036])),.0015,4)
     b.box(steel,[s*.139,1.205,-.175],[.069,.088,.022],.008)
     b.box(black,[s*.139,1.204,-.191],[.045,.061,.018],.006)
-    b.tube(trim,[[s*.18,.817,-.305],[s*.264,1.107,-.104],[s*.216,1.173,.206]],.017)
+    b.rod(trim,[s*.264,1.107,-.104],[s*.216,1.173,.206],.017)
     b.rod(chrome,[s*.183,.867,.123],[s*.275,1.122,-.083],.017)
     b.box(orange,[s*.225,.913,.011],[.055,.122,.163],.026)
   }
@@ -1000,6 +1162,8 @@ function pilotBody(ctx,parent){
   b.box(black,[.037,1.286,-.186],[.062,.037,.019],.005)
   b.mesh(parent)
   const head=new Batch(ctx)
+  head.rod(cloth,[0,1.423,-.014],[0,1.554,-.04],.093,13)
+  head.rod(orange,[0,1.425,-.014],[0,1.482,-.02],.113,16)
   head.ball(trim,[0,1.6,-.035],[.123,.14,.128],18,12)
   head.ball(white,[0,1.663,-.03],[.144,.151,.162],22,14)
   head.ball(visor,[0,1.634,-.123],[.137,.105,.115],22,13)
@@ -1012,7 +1176,7 @@ function pilotBody(ctx,parent){
   }
   head.tube(black,[[-.152,1.594,-.025],[-.172,1.534,-.158],[-.069,1.531,-.228]],.005)
   head.ball(black,[-.065,1.53,-.228],[.029,.014,.017])
-  return head.mesh(parent)
+  return {helmet:head.mesh(parent),pan}
 }
 
 function limbs(ctx,parent,s){
@@ -1054,20 +1218,20 @@ function limbs(ctx,parent,s){
   gloves.tube(red,[[0,-.073,-.032],[s*.061,.024,-.062],[0,.11,0],[-s*.048,.02,.048],[0,-.068,.022]],.009)
   const glove=gloves.mesh(parent)
   return (airborne,run,brake)=>{
-    const hand=[s*(.416+.063*brake),1.803-.506*brake,-.278-.087*brake]
+    const hand=[s*(.396+.043*brake),1.79-.498*brake,-.358-.059*brake]
     const a=[s*.215,1.387,-.006],dir=unit(sub(hand,a))
     const bend=unit(cross(dir,cross([s*.72,-1,.29],dir)))
     const e=add(mix(a,hand,.51),scale(bend,sqrt(max(.002,.332**2-.25*Math.hypot(...sub(hand,a))**2))))
     shoulder.position.fromArray(a);elbow.position.fromArray(e);sleeve(a,e);arm(e,hand)
     glove.position.fromArray(hand);glove.rotation.z=-s*.18
-    const hip=[s*.112,.912,0],step=s*sin(run),lift=max(0,s*cos(run))
-    const foot=airborne?[s*.173,.586,-.728]:[s*.135,.099+.225*lift+.065*step**2,-.32*step+.125*lift]
+    const hip=[s*.112,.912,0],step=s*sin(run),lift=run===0?0:max(0,s*cos(run))
+    const foot=airborne?[s*.173,.586,-.728]:[s*.135,.099+.225*lift,-.247*step+.125*lift]
     const v=unit(sub(foot,hip)),normal=unit(cross(v,X))
     const k=add(mix(hip,foot,.5),scale(normal,-sqrt(max(.001,.423**2-.25*Math.hypot(...sub(foot,hip))**2))))
     thigh(hip,k);shin(k,foot)
     knee.position.fromArray(k);pad.position.fromArray(add(k,[0,.018,-.069]))
-    boot.position.fromArray(foot);boot.rotation.x=airborne?.29:-lift*.59
-    return add(hand,[0,.11,0])
+    boot.position.fromArray(foot);boot.rotation.x=airborne ? .29:-lift*.59
+    return add(hand,[s*.11*sin(.18),.11*cos(.18),0])
   }
 }
 
@@ -1076,13 +1240,15 @@ function buildGlider(ctx,root){
   root.add(rig);rig.position.y=pivot
   buildWing(ctx,rig,brakes)
   const lines=suspension(ctx,rig),power=motor(ctx,root)
-  const helmet=pilotBody(ctx,root),limb=sides.map(s=>limbs(ctx,root,s))
+  const {helmet,pan}=pilotBody(ctx,root),limb=sides.map(s=>limbs(ctx,root,s))
   const inverse=new T.Quaternion(),point=new T.Vector3()
   return state=>{
     const {x,y,z,yaw=0,bank=0,pitch=0,throttle=0,prop=0,run=0,airborne=false,brakeL=0,brakeR=0,firstPerson=false}=state
     root.position.set(x,y,z);root.rotation.y=yaw
     rig.rotation.set(pitch,0,-bank,'ZXY')
+    ctx.insideView.value=+firstPerson
     helmet.visible=!firstPerson
+    pan.scale.z=airborne?1:.4
     power(prop,throttle)
     brakes.value.set(brakeL,brakeR)
     inverse.copy(rig.quaternion).invert()
@@ -1090,7 +1256,7 @@ function buildGlider(ctx,root){
       const brake=i?brakeR:brakeL
       const hand=limb[i](airborne,run,brake)
       point.fromArray(hand).sub(rig.position).applyQuaternion(inverse)
-      lines(sides[i],point.toArray(),brake)
+      lines(sides[i],point.toArray(),brakeL,brakeR,inverse)
     }
   }
 }
