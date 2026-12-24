@@ -6,6 +6,8 @@ export class Modes{
   constructor(w){this.w=w;this.first=false;this.idle=9;
     this.c={x:0,y:0,z:0,yaw:0,v:0,vy:0,steer:0,wheel:0,pitch:0,roll:0,lp:0,lr:0,brake:0,thr:0};
     this.g={x:0,y:0,z:0,yaw:0,bank:0,v:0,vs:0,thr:0,flare:0,turn:0,bar:0,run:0,prop:0,air:false,lift:0};}
+  // what the flight instrument shows
+  get flight(){const g=this.g;return{climb:g.air?g.vs:0,air:g.v,ground:Math.hypot(this.vx||0,this.vz||0),bank:g.air?g.bank:0,load:g.air?1/Math.cos(g.bank):1,motor:g.thr,flying:g.air,yaw:g.yaw};}
   // ---- what is solid
   surface(x,z,y){const t=this.w.topAt(x,z);return this.w.thing.cls===9&&t<=y+1.3?t:this.w.groundAt(x,z);}
   trunk(x,z,r){const i=Math.floor((x+5000)/500),j=Math.floor((z+5000)/500);if(i<0||j<0||i>19||j>19)return false;const s=this.w.trees.slots[j*20+i];if(!s?.cells)return false;
@@ -21,7 +23,7 @@ export class Modes{
         const s=l+6*Math.cos(h-yaw);if(l>=12&&s>top){top=s;ty=h;}}
       if(top){best={x:px,z:pz,y,yaw:ty};break;}}return best;}
   enterCar(yaw){const p=this.w.cam.position,s=this.street(p.x,p.z,yaw);if(!s)return false;Object.assign(this.c,s,{v:0,vy:0,steer:0,pitch:0,roll:0,lp:0,lr:0,thr:0});return true;}
-  enterGlider(yaw,vel){const p=this.w.cam.position,f=this.w.topAt(p.x,p.z),g=this.g,air=p.y-f>14;Object.assign(g,{x:p.x,z:p.z,y:air?p.y-1.5:f,yaw,bank:0,v:air?10.8:0,vs:0,thr:air?.33:0,flare:0,turn:0,air,run:0});return true;}
+  enterGlider(yaw,vel){const p=this.w.cam.position,f=this.w.topAt(p.x,p.z),g=this.g,air=p.y-f>14;Object.assign(g,{x:p.x,z:p.z,y:air?p.y-1.5:f,yaw,bank:0,v:air?10.8:0,vs:0,thr:air?.33:0,flare:0,turn:0,air,run:0,spiral:0,body:0,bv:0,bp:0,down:0,time:0});return true;}
   drive(dt,k){const c=this.c,w=this.w,acc=k('KeyW')||k('ArrowUp'),dec=k('KeyS')||k('ArrowDown'),lr=clamp((k('KeyA')||k('ArrowLeft'))-(k('KeyD')||k('ArrowRight')),-1,1),hand=k('Space');
     const road=PAVED.has(w.tiles.thing(c.x,c.z,{}).cls),sp=Math.abs(c.v),top=road?50:15,v0=c.v;
     const grip=(road?15:9)*(hand&&sp>4?1.3:1);   // sideways m/s2; full lock uses exactly this much
@@ -43,14 +45,15 @@ export class Modes{
     c.lp+=(clamp((c.v-v0)/Math.max(dt,.004)*.0045,-.05,.035)-c.lp)*ease(dt,6);c.lr+=(clamp(-rate*c.v*.0075,-.06,.06)*-1-c.lr)*ease(dt,5);c.wheel+=c.v*dt/.33;c.thr+=((acc?1:0)-c.thr)*ease(dt,5);
     return{x:c.x,y:c.y,z:c.z,yaw:c.yaw,pitch:c.pitch+c.lp,roll:c.roll+c.lr,steer:c.steer,wheel:c.wheel,brake:c.brake,speed:c.v,firstPerson:this.first};}
   glide(dt,k){const g=this.g,w=this.w,lr=clamp((k('KeyD')||k('ArrowRight'))-(k('KeyA')||k('ArrowLeft')),-1,1),up=k('KeyW')||k('ArrowUp'),dn=k('KeyS')||k('ArrowDown');
-    const fl=k('Space')?1:0,hold=g.air&&!up&&!dn&&!fl;   // W climbs, S descends, hands off keeps the height
-    const level=(1.2+1.1*g.bar+2.2*(1/Math.cos(g.bank)**1.5-1)-g.lift)/4.2,want_=up?.35+.65*up:hold?clamp(level,0,1):0;g.thr+=clamp(want_-g.thr,-1.3*dt,.9*dt);g.down=(g.down||0)+((g.air?dn:0)-(g.down||0))*ease(dt,2);const f0=g.flare;g.flare+=(fl-g.flare)*ease(dt,3.5);g.bar+=((k('ShiftLeft')||k('ShiftRight')?1:0)-g.bar)*ease(dt,1.5);g.turn+=(lr-g.turn)*ease(dt,2.2);
+    const fl=k('Space')?1:0,hold=g.air&&!up&&!dn&&!fl;   // W climbs, S descends, hands off keeps the height in straight flight; turns cost height
+    const level=(1.2+1.1*g.bar-g.lift)/4.2,want_=up?.35+.65*up:hold?clamp(level,0,1):0;g.thr+=clamp(want_-g.thr,-1.3*dt,.9*dt);g.down=(g.down||0)+((g.air?dn:0)-(g.down||0))*ease(dt,2);const f0=g.flare;g.flare+=(fl-g.flare)*ease(dt,3.5);g.bar+=((k('ShiftLeft')||k('ShiftRight')?1:0)-g.bar)*ease(dt,1.5);g.turn+=(lr-g.turn)*ease(dt,2.2);
     const[wx,wz]=w.wind(),top=w.topAt(g.x,g.z),cl=w.thing.cls,floor=cl===5||cl===9?(g.y>=top-1.2?top:w.groundAt(g.x,g.z)):top;let vx,vz;
-    if(g.air){const va=10.8+4.3*g.bar-4*g.flare;g.v+=(va-g.v)*ease(dt,.9);g.bank+=(g.turn*.66-g.bank)*ease(dt,1.7);g.yaw-=9.81*Math.tan(g.bank)/Math.max(g.v,6)*dt;
+    if(g.air){const va=(10.8+4.3*g.bar-4*g.flare)/Math.sqrt(Math.cos(g.bank));g.v+=(va-g.v)*ease(dt,.9);// keep the turn held and it winds up into a spiral
+      g.spiral=clamp((g.spiral||0)+(Math.abs(lr)>.85?dt/3.5:-dt*1.2),0,1);g.bank+=(g.turn*(.6+.5*g.spiral)-g.bank)*ease(dt,1.7);g.yaw-=9.81*Math.tan(g.bank)/Math.max(g.v,6)*dt;
       // lift: wind pushed up by slopes, and weak thermals over sunny ground
       const D=25,agl=Math.max(0,g.y-floor),sx=(w.groundAt(g.x+D,g.z)-w.groundAt(g.x-D,g.z))/(2*D),sz=(w.groundAt(g.x,g.z+D)-w.groundAt(g.x,g.z-D))/(2*D),th=Math.sin(g.x*.0071+1.3)*Math.sin(g.z*.0083+.4)+.5*Math.sin(g.x*.019+g.z*.013);
       const lift=clamp((wx*sx+wz*sz)*1.3,-1.5,3)*Math.exp(-agl/140)+Math.max(0,th-.35)*1.5*w.sunny()*Math.min(1,agl/60);g.lift+=(lift-g.lift)*ease(dt,.8);
-      const vs=-1.2-1.1*g.bar-.35*g.flare-2.2*(1/Math.cos(g.bank)**1.5-1)+4.2*g.thr+g.lift-g.down*1.9*clamp((agl-6)/25,0,1)+(g.flare-f0)/Math.max(dt,.004)*1.1;g.vs+=((hold?Math.min(vs,0):vs)-g.vs)*ease(dt,1.6);
+      const vs=-1.2-1.1*g.bar-.35*g.flare-2.6*(1/Math.cos(g.bank)**1.5-1)+4.2*g.thr+g.lift-g.down*1.9*clamp((agl-6)/25,0,1)+(g.flare-f0)/Math.max(dt,.004)*1.1;g.vs+=((hold?Math.min(vs,0):vs)-g.vs)*ease(dt,1.6);
       vx=-Math.sin(g.yaw)*g.v+wx;vz=-Math.cos(g.yaw)*g.v+wz;const nx=g.x+vx*dt,nz=g.z+vz*dt,t=w.topAt(nx,nz);
       if(w.thing.cls===5&&t>g.y+1.2){if(g.v>3){w.sfx('bump',.6);w.say('Too close to a building');}g.v=2.5;g.yaw+=dt*1.6;}else{g.x=nx;g.z=nz;}
       g.y+=g.vs*dt;if(g.y<=floor&&g.vs<=0){w.say(g.vs<-3.2?'Hard landing':cl===4?'Splash down':'Landed');if(g.vs<-3.2)w.sfx('bump',.7);g.y=floor;g.air=false;g.v=Math.min(g.v,6);g.thr=Math.min(g.thr,.0);g.vs=0;}
@@ -59,13 +62,15 @@ export class Modes{
       if((w.thing.cls===5&&t>g.y+.6)||this.parked(nx,nz,g.y,.3)||this.trunk(nx,nz,.3))g.v=0;else{g.x=nx;g.z=nz;}
       const s=w.topAt(g.x,g.z),y=(w.thing.cls===5||w.thing.cls===9)&&s>g.y+.6?w.groundAt(g.x,g.z):s;if(y<g.y-1.5){g.air=true;g.vs=0;g.v=Math.max(g.v,6);}else g.y+=(y-g.y)*ease(dt,14);
       g.run+=g.v*dt*2.6;if(g.v>6.2&&g.thr>.6){g.air=true;g.vs=1.2;g.v=9;w.say('Airborne');}}
-    g.x=clamp(g.x,-w.limit,w.limit);g.z=clamp(g.z,-w.limit,w.limit);g.prop+=dt*(g.thr>.02||g.air?12+110*g.thr:0);this.vx=vx;this.vz=vz;
-    return{x:g.x,y:g.y,z:g.z,yaw:g.yaw,bank:g.bank,pitch:clamp((g.thr-.33)*.16-g.flare*.08,-.1,.14),throttle:g.thr,brakeL:clamp(g.flare+Math.max(0,-g.turn)*.7,0,1),brakeR:clamp(g.flare+Math.max(0,g.turn)*.7,0,1),prop:g.prop,run:g.run,airborne:g.air,firstPerson:this.first};}
+    g.x=clamp(g.x,-w.limit,w.limit);g.z=clamp(g.z,-w.limit,w.limit);// the pilot swings after the wing, with a little overshoot
+    for(let i=0;i<2;i++){g.bv=(g.bv||0)+((g.bank-(g.body||0))*20-(g.bv||0)*4.6)*dt/2;g.body=(g.body||0)+g.bv*dt/2;}g.bp=(g.bp||0)+((g.air?(g.thr-.29)*.2-g.flare*.12:0)-(g.bp||0))*ease(dt,2);
+    g.prop+=dt*(g.thr>.02||g.air?12+110*g.thr:0);this.vx=vx;this.vz=vz;
+    return{x:g.x,y:g.y,z:g.z,yaw:g.yaw,bank:g.bank,bodyBank:g.body,bodyPitch:g.bp,pitch:clamp((g.thr-.33)*.16-g.flare*.08,-.1,.14),throttle:g.thr,brakeL:clamp(g.flare+Math.max(0,-g.turn)*.7,0,1),brakeR:clamp(g.flare+Math.max(0,g.turn)*.7,0,1),prop:g.prop,run:g.run,airborne:g.air,firstPerson:this.first};}
   // chase camera: follows the heading, the mouse looks around, walls push it in
   camera(dt,s,o,look){const cam=this.w.cam,car=o.car;look.yawT+=wrap(s.yaw-(this.py??s.yaw));this.py=s.yaw;this.idle+=dt;if(look.moved){this.idle=0;look.moved=false;}
     if(this.idle>1.6){const m=ease(dt,(Math.abs(o.v)>1?1.7:.0));look.yawT+=wrap(s.yaw-look.yawT)*m;look.pitchT+=((this.first?-.03:car?-.13:-.10)-look.pitchT)*m;}
     look.yaw+=wrap(look.yawT-look.yaw)*ease(dt,this.first?20:9);look.pitch+=(look.pitchT-look.pitch)*ease(dt,12);const Y=look.yaw,P=look.pitch,p=cam.position;
-    if(this.first){const e=o.eye,sy=Math.sin(s.yaw),cy=Math.cos(s.yaw),a=s.pitch,y=e[1]*Math.cos(a)-e[2]*Math.sin(a),z=e[2]*Math.cos(a)+e[1]*Math.sin(a);p.set(s.x+cy*e[0]+sy*z,s.y+y,s.z-sy*e[0]+cy*z);cam.rotation.set(clamp(P+(car?a:0),-1.5,1.5),Y,0);return;}
+    if(this.first){let e=o.eye;if(s.bodyBank){const h=e[1]-o.pivot;e=[e[0]+h*Math.sin(s.bodyBank),o.pivot+h*Math.cos(s.bodyBank),e[2]];}const sy=Math.sin(s.yaw),cy=Math.cos(s.yaw),a=s.pitch,y=e[1]*Math.cos(a)-e[2]*Math.sin(a),z=e[2]*Math.cos(a)+e[1]*Math.sin(a);p.set(s.x+cy*e[0]+sy*z,s.y+y,s.z-sy*e[0]+cy*z);cam.rotation.set(clamp(P+(car?a:0),-1.5,1.5),Y,0);return;}
     const h=car?1.35:3.6,L=(car?6.4:12.5)*clamp(1.15/cam.aspect,1,car?1.35:1.9),dx=Math.sin(Y)*Math.cos(P),dy=-Math.sin(P),dz=Math.cos(Y)*Math.cos(P);let l=1.2;
     for(;l<L;l+=.4){const x=s.x+dx*l,y=s.y+h+dy*l,z=s.z+dz*l,t=this.w.topAt(x,z);if(this.w.thing.cls===5&&t>y-.1)break;}l=Math.min(L,Math.max(1.6,l-.5));this.len=(this.len??L)+(l-(this.len??L))*ease(dt,l<this.len?14:3);
     p.set(s.x+dx*this.len,s.y+h+dy*this.len,s.z+dz*this.len);p.y=Math.max(p.y,this.w.groundAt(p.x,p.z)+.45);cam.rotation.set(P,Y,0);}

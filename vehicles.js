@@ -782,7 +782,7 @@ function receiver(ctx,parent,mode,nx,nz){
 
 export class Vehicles {
   constructor({T,uniforms,kitGLSL,groundAt}){
-    this.eye={car:[-.373,1.171,.003],glider:[0,1.647,-.094]}
+    this.eye={car:[-.373,1.171,.003],glider:[0,1.647,-.094],pivot}
     this.root=new T.Group()
     const car=new T.Group(),glider=new T.Group()
     this.root.add(car,glider)
@@ -1239,19 +1239,22 @@ function buildGlider(ctx,root){
   const {T}=ctx,rig=new T.Group(),brakes={value:new T.Vector2()}
   root.add(rig);rig.position.y=pivot
   buildWing(ctx,rig,brakes)
-  const lines=suspension(ctx,rig),power=motor(ctx,root)
-  const {helmet,pan}=pilotBody(ctx,root),limb=sides.map(s=>limbs(ctx,root,s))
+  // pilot, harness and motor hang as one pendulum from the same point
+  const swing=new T.Group(),body=new T.Group();root.add(swing);swing.position.y=pivot;swing.add(body);body.position.y=-pivot
+  const lines=suspension(ctx,rig),power=motor(ctx,body)
+  const {helmet,pan}=pilotBody(ctx,body),limb=sides.map(s=>limbs(ctx,body,s))
   const inverse=new T.Quaternion(),point=new T.Vector3()
   return state=>{
-    const {x,y,z,yaw=0,bank=0,pitch=0,throttle=0,prop=0,run=0,airborne=false,brakeL=0,brakeR=0,firstPerson=false}=state
+    const {x,y,z,yaw=0,bank=0,pitch=0,throttle=0,prop=0,run=0,airborne=false,brakeL=0,brakeR=0,firstPerson=false,bodyBank=0,bodyPitch=0}=state
     root.position.set(x,y,z);root.rotation.y=yaw
+    swing.rotation.set(bodyPitch,0,-bodyBank,'ZXY')
     rig.rotation.set(pitch,0,-bank,'ZXY')
     ctx.insideView.value=+firstPerson
     helmet.visible=!firstPerson
     pan.scale.z=airborne?1:.4
     power(prop,throttle)
     brakes.value.set(brakeL,brakeR)
-    inverse.copy(rig.quaternion).invert()
+    inverse.copy(rig.quaternion).invert().multiply(swing.quaternion)
     for(let i=0;i<2;i++){
       const brake=i?brakeR:brakeL
       const hand=limb[i](airborne,run,brake)
