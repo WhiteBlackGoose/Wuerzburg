@@ -195,8 +195,8 @@ const look=(dx,dy,k=.0021)=>{lk.moved=true;yawT-=dx*k;pitchT=clamp(pitchT-dy*k,-
 // one object the vehicles can steer the view through
 const lk={moved:false,get yaw(){return yaw},set yaw(v){yaw=v},get pitch(){return pitch},set pitch(v){pitch=v},get yawT(){return yawT},set yawT(v){yawT=v},get pitchT(){return pitchT},set pitchT(v){pitchT=clamp(v,-1.4,1.3)}};
 let mode='fly',modes,vehicles;const MODES={fly:'Fly',walk:'Walk',drive:'Drive',glide:'Paramotor'},joy={x:0,y:0},AX={KeyW:()=>joy.y,KeyS:()=>-joy.y,KeyD:()=>joy.x,KeyA:()=>-joy.x},key=c=>{if(keys.has(c))return 1;const v=AX[c]?.()||0;return v>.12?Math.min(1,(v-.12)/.8):0;};
-const HELP={fly:'W/S speed, Space/C up and down, Shift faster',walk:'WASD walk, Shift run, Space jump, C crouch',drive:'W go, S brake and reverse, A/D steer, Space handbrake, C view',glide:'W/S throttle, A/D turn, Space flare, Shift speed bar, C view'};
-const TOUCH={fly:'Stick: speed and sideways. Drag to look.',walk:'Stick: walk. Drag to look.',drive:'Stick: up to go, down to brake, sideways to steer.',glide:'Stick: up for more throttle, down for less, sideways to turn.'};
+const HELP={fly:'W/S speed, Space/C up and down, Shift faster',walk:'WASD walk, Shift run, Space jump, C crouch',drive:'W go, S brake and reverse, A/D steer, Space handbrake, C view',glide:'W climb, S descend, let go to hold height, A/D turn, Space brake to land, Shift faster, C view'};
+const TOUCH={fly:'Stick: speed and sideways. Drag to look.',walk:'Stick: walk. Drag to look.',drive:'Stick: up to go, down to brake, sideways to steer.',glide:'Stick: up to climb, down to descend, let go to hold height, sideways to turn.'};
 function setMode(m){if(!ready||m===mode&&m!=='drive')return;const was=mode,h=mode==='drive'?modes.c.yaw:mode==='glide'?modes.g.yaw:yaw;
   if(m==='drive'&&!modes.enterCar(h)){say('No street close by');return;}
   if(mode==='walk')setWalk(false);if(mode==='drive'||mode==='glide'){const p=cam.position;if(mode==='drive')p.set(modes.c.x+1.6*Math.cos(h),modes.c.y+1.7,modes.c.z-1.6*Math.sin(h));else p.set(modes.g.x,modes.g.y+1.7,modes.g.z);vehicles.car(null);vehicles.glider(null);vel.set(0,0,0);side.set(0,0,0);vf=0;}
