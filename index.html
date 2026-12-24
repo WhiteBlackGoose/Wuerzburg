@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Würzburg flyover</title>
+<meta name="description" content="Fly, walk, drive or paraglide through the real Würzburg in your browser: surveyed terrain, 70,000 buildings and 640,000 trees.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<style>#intro{justify-content:flex-start}#intro h1{margin-top:auto}#go{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}#modes{display:flex;flex-wrap:wrap;gap:6px}#modes button[aria-pressed=true]{background:var(--ice);color:#1a2a2e;text-shadow:none}#help{margin:2px 0 0;font-size:14px}#opt{flex-wrap:wrap}#go button{pointer-events:auto;background:var(--shade);padding:0 12px;font-size:14px}
+#menu,#stick,#pads,#thumbs{display:none}
+.touch{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.touch #keys{display:none}.touch #thumbs{display:block}
+.touch #menu{display:block;position:absolute;pointer-events:auto;top:calc(12px + env(safe-area-inset-top));right:calc(118px + env(safe-area-inset-right));background:var(--shade);padding:0 16px;font-size:15px;z-index:3}
+.touch #map{width:96px;height:96px;top:calc(10px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right))}
+.touch #read{left:calc(14px + env(safe-area-inset-left));top:calc(10px + env(safe-area-inset-top));font-size:12px}.touch #read b{font-size:22px}.touch #pos{display:none}.touch #read{max-width:calc(100vw - 225px)}
+.touch #stick{display:block;position:absolute;pointer-events:auto;touch-action:none;left:calc(22px + env(safe-area-inset-left));bottom:calc(22px + env(safe-area-inset-bottom));width:132px;height:132px;border-radius:50%;background:rgba(28,36,40,.34);border:2px solid rgba(255,255,255,.4)}
+.touch #stick i{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px;border-radius:50%;background:rgba(213,230,232,.85)}
+.touch #pads{display:flex;flex-direction:column;gap:10px;position:absolute;right:calc(18px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom))}
+.touch #pads button{pointer-events:auto;touch-action:none;width:84px;min-height:54px;border-radius:14px;background:var(--shade);font-size:14px;padding:0}.touch #pads button:active,.touch #pads .on{background:var(--ice);color:#1a2a2e;text-shadow:none}
+.touch #wx{display:none;left:calc(10px + env(safe-area-inset-left));right:calc(10px + env(safe-area-inset-right));bottom:auto;top:calc(116px + env(safe-area-inset-top));max-height:calc(100dvh - 130px);overflow:auto;padding:12px;border-radius:10px;background:rgba(24,31,35,.92);z-index:2;pointer-events:auto}
+.touch.open #wx{display:flex;flex-direction:column;gap:10px}.touch #opt{position:static;order:-1}.touch #go{margin:0}.touch.open #stick,.touch.open #pads{display:none}
+@media(max-height:480px){.touch #wx{top:66px;right:130px;max-height:calc(100dvh - 76px)}.touch #intro{width:min(560px,100%);padding:18px 24px;gap:10px}}
+#load{width:min(340px,100%)}#bar{appearance:none;display:block;width:100%;height:8px;border:0;border-radius:4px;overflow:hidden;background:rgba(255,255,255,.25)}#bar::-webkit-progress-bar{background:rgba(255,255,255,.25)}#bar::-webkit-progress-value{background:var(--ice)}#bar::-moz-progress-bar{background:var(--ice)}#load p{margin:6px 0 0;font-size:14px;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="3D view of Würzburg"></canvas>
+<div id="hud" hidden>
+  <div id="read"><b id="alt"></b><span id="agl"></span><span id="spd"></span><span id="hdg"></span><span id="pos"></span><span id="net"></span></div>
+  <canvas id="map" width="320" height="320" aria-label="Map of the surroundings"></canvas>
+  <div id="wx"><div id="go" role="group" aria-label="Go to"></div><div id="wxb" role="group" aria-label="Weather"></div><div id="opt"><div id="modes" role="group" aria-label="Way of moving"></div><button id="gfx">Graphics: Max</button></div><p id="wxt"></p><p id="help"></p></div>
+  <p id="msg" role="status"></p>
+  <button id="menu" aria-expanded="false" aria-controls="wx">Menu</button>
+  <div id="stick" aria-label="Movement stick"><i></i></div><div id="pads"></div>
+</div>
+<section id="intro">
+  <h1>Würzburg</h1>
+  <p>Fly, walk, drive or paraglide through the real city: surveyed terrain, 70,000 surveyed buildings, trees where they really stand. Sharpest within 5 km of the centre.</p>
+  <div id="load"><progress id="bar" max="1" value="0" aria-label="Download"></progress><p id="dl" aria-live="off">Working out the download size</p></div>
+  <button id="start" disabled>Loading…</button>
+  <p id="thumbs">Left stick moves, drag to look. Menu has places, weather and ways to move: fly, walk, drive or paraglide. More of the city downloads as you move, so Wi-Fi is best.</p>
+  <dl id="keys">
+    <dt>Mouse or drag</dt><dd>look</dd><dt>W / S</dt><dd>accelerate / brake</dd><dt>A / D</dt><dd>slide left / right</dd><dt>Space / C</dt><dd>up / down (on foot: jump / crouch)</dd>
+    <dt>Shift</dt><dd>faster</dd><dt>Scroll</dt><dd>set top speed</dd><dt>1 to 4</dt><dd>weather</dd><dt>F</dt><dd>walk or fly</dd><dt>V</dt><dd>drive a car</dd><dt>P</dt><dd>motor paraglider</dd><dt>C</dt><dd>driver or chase view</dd><dt>G</dt><dd>graphics quality</dd><dt>M</dt><dd>wind sound</dd><dt>H</dt><dd>hide display</dd>
+  </dl>
+  <small>Terrain, surface model, aerial photos (11 August 2025) and buildings: Bayerische Vermessungsverwaltung, geodaten.bayern.de (CC BY 4.0), modified. Streets, water and land use: © OpenStreetMap contributors (ODbL). Surroundings: Copernicus DEM and Sentinel-2. Material scans: Poly Haven (CC0). Facades and tree shapes are generated.</small>
+</section>
+<script type="module" src="main.js"></script>
+</body>
+</html>
