@@ -137,7 +137,7 @@ async function load(){
   cloudQ=quad(mat(S.skyVert,S.cloudFrag,{...U,tScene:{value:null},uFrame:{value:0},uSteps:{value:64}}));
   const v=x=>({value:x}),V2=()=>v(new T.Vector2());
   compQ=quad(mat(S.fsVert,S.compFrag,{tScene:v(null),tCloud:v(null),uCr:V2(),uSunS:v(new T.Vector4()),uSunE:U.uSunE,uFrame:v(0),uInvVP:U.uInvVP,uCam:U.uCam,uK:v(.8)}));
-  taaQ=quad(mat(S.fsVert,S.taaFrag,{tCur:v(null),tHist:v(null),uJit:V2(),uInvVP:v(new T.Matrix4()),uPrevVP:v(new T.Matrix4()),uCam:U.uCam,uReset:v(1)}));
+  taaQ=quad(mat(S.fsVert,S.taaFrag,{tCur:v(null),tHist:v(null),uJit:V2(),uInvVP:v(new T.Matrix4()),uPrevVP:v(new T.Matrix4()),uCam:U.uCam,uReset:v(1),...OB}));
   downQ=quad(mat(S.fsVert,S.downFrag,{tA:v(null),uE:V2()}));upQ=quad(mat(S.fsVert,S.upFrag,{tA:v(null),tB:v(null),uE:V2()}));
   expQ=quad(mat(S.fsVert,S.expFrag,{tA:v(null),tP:v(null),uK:v(1)}));expo=[0,1].map(()=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false}));
   finalQ=quad(mat(S.fsVert,S.finalFrag,{tHist:v(null),tBloom:v(null),tExp:v(null),uTime:U.uTime,uGray:U.uOver}));
@@ -200,12 +200,16 @@ const TOUCH={fly:'Stick: speed and sideways. Drag to look.',walk:'Stick: walk. D
 function setMode(m){if(!ready||m===mode&&m!=='drive')return;const was=mode,h=mode==='drive'?modes.c.yaw:mode==='glide'?modes.g.yaw:yaw;
   if(m==='drive'&&!modes.enterCar(h)){say('No street close by');return;}
   if(mode==='walk')setWalk(false);if(mode==='drive'||mode==='glide'){const p=cam.position;if(mode==='drive')p.set(modes.c.x+1.6*Math.cos(h),modes.c.y+1.7,modes.c.z-1.6*Math.sin(h));else p.set(modes.g.x,modes.g.y+1.7,modes.g.z);vehicles.car(null);vehicles.glider(null);vel.set(0,0,0);side.set(0,0,0);vf=0;}
-  if(m==='glide')modes.enterGlider(h);mode=m;modes.py=undefined;modes.len=undefined;modes.idle=9;if(m==='walk')setWalk(true);if(m==='drive'||m==='glide'){vel.set(0,0,0);yawT=yaw=m==='drive'?modes.c.yaw:modes.g.yaw;pitchT=pitch=-.12;resetH=1;}
+  if(m==='glide')modes.enterGlider(h);mode=m;obNew=true;OB.uBoxA.value.set(0,0,0);OB.uBoxB.value.set(0,0,0);modes.py=undefined;modes.len=undefined;modes.idle=9;if(m==='walk')setWalk(true);if(m==='drive'||m==='glide'){vel.set(0,0,0);yawT=yaw=m==='drive'?modes.c.yaw:modes.g.yaw;pitchT=pitch=-.12;resetH=1;}
   if(m==='fly'&&was!=='fly')cam.position.y+=m==='fly'?2:0;[...$('modes').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));pads(m);say(m==='glide'&&!modes.g.air?LOW?'Push the stick up to run and take off':'Hold W to run and take off':MODES[m]);noteT=5;$('help').textContent=LOW?TOUCH[m]:HELP[m];}
 for(const m in MODES){const b=document.createElement('button');b.textContent=MODES[m];b.dataset.m=m;b.setAttribute('aria-pressed',m==='fly');b.onclick=()=>{setMode(m);cv.focus();};$('modes').append(b);}$('help').textContent=LOW?TOUCH.fly:HELP.fly;if(LOW)document.body.classList.add('touch');
+const OB={uObjInv:{value:new T.Matrix4()},uObjPrev:{value:new T.Matrix4()},uBoxA:{value:new T.Vector3()},uBoxB:{value:new T.Vector3()}},obCur=new T.Matrix4(),obM=new T.Matrix4(),obE=new T.Euler();let obNew=true;
+function track(s,car){OB.uObjPrev.value.copy(obCur);const h=car?0:vehicles.eye.pivot,b=s.bodyBank||0;obCur.makeRotationY(s.yaw).setPosition(s.x,s.y,s.z);
+  if(car)obCur.multiply(obM.makeRotationFromEuler(obE.set(s.pitch,0,-s.roll,'YXZ')));else obCur.multiply(obM.makeTranslation(0,h,0)).multiply(obM.makeRotationZ(-(b+s.bank)/2)).multiply(obM.makeTranslation(0,-h,0));
+  if(obNew){OB.uObjPrev.value.copy(obCur);obNew=false;}OB.uObjInv.value.copy(obCur).invert();if(car){OB.uBoxA.value.set(-1.15,.06,-2.45);OB.uBoxB.value.set(1.15,1.75,2.45);}else{OB.uBoxA.value.set(-6,s.airborne?-.4:.08,-3.2);OB.uBoxB.value.set(6,9.6,3.2);}}
 function ride(dt){let s,o;const c=modes.c,g=modes.g;if(mode==='drive'){s=modes.drive(dt,key);vehicles.car(s);vel.set(-Math.sin(c.yaw)*c.v,c.vy,-Math.cos(c.yaw)*c.v);o={car:true,v:c.v,eye:vehicles.eye.car};}
-  else{s=modes.glide(dt,key);vehicles.glider(s);vel.set(modes.vx||0,g.air?g.vs:0,modes.vz||0);o={car:false,v:g.air?9:g.v,eye:vehicles.eye.glider};}
-  edge=Math.max(Math.abs(s.x),Math.abs(s.z))>=LIMIT?1:0;modes.camera(dt,s,o,lk);engine();}
+  else{s=modes.glide(dt,key);vehicles.glider(s);vel.set(modes.vx||0,g.air?g.vs:0,modes.vz||0);o={car:false,v:g.air?9:g.v,eye:vehicles.eye.glider,pivot:vehicles.eye.pivot};}
+  track(s,mode==='drive');edge=Math.max(Math.abs(s.x),Math.abs(s.z))>=LIMIT?1:0;modes.camera(dt,s,o,lk);engine();}
 let drag=null;const locked=()=>document.pointerLockElement===cv;
 cv.addEventListener('pointerdown',e=>{if(!flying)return;cv.focus();if(e.pointerType==='mouse'&&!locked()){try{cv.requestPointerLock()?.catch?.(()=>{});}catch{}}
   if(drag===null){drag=e.pointerId;cv._x=e.clientX;cv._y=e.clientY;try{cv.setPointerCapture(e.pointerId);}catch{}}});
@@ -290,8 +294,20 @@ function step(a){if(!ac||ac.state!=='running'||!noiseBuf)return;const s=ac.creat
 const mc=$('map').getContext('2d'),pic=new Map();
 const poly=(c,x,z)=>c[0]+c[1]*x+c[2]*z+c[3]*x*x+c[4]*x*z+c[5]*z*z+c[6]*x*z*z+c[7]*x*x*x;
 const LAT=[49.7927158,-.00111598,-.08993105,-8.325e-5,3.53e-6,-7.3e-7,-1e-8,0],LON=[9.93088895,.13891928,-.00172384,-4.34e-6,-2.5717e-4,4.34e-6,6.5e-7,-2.2e-7];
-let busyT=0;function hud(){const nl=tiles.left+city.reduce((n,c)=>n+(c.state&&!c.mesh?chunkB(c):0),0);busyT=nl>3e5?busyT+1:0;$('net').textContent=busyT>8?`Loading ${mb(nl)} MB${(e=>e&&', '+e)(net.eta(nl))}`:'';const p=cam.position,g=groundAt(p.x,p.z),h=((-yaw*180/Math.PI)%360+360)%360,la=poly(LAT,p.x/1e4,p.z/1e4),lo=poly(LON,p.x/1e4,p.z/1e4);
-  $('alt').textContent=Math.round(p.y).toLocaleString('en')+' m';$('agl').textContent=walking?(swim?'Swimming':grounded?'On foot':'In the air'):mode==='drive'?'Driving':mode==='glide'?(modes.g.air?Math.round(modes.g.y-topAt(modes.g.x,modes.g.z))+' m above ground, '+(modes.g.vs>=0?'+':'−')+Math.abs(modes.g.vs).toFixed(1)+' m/s':'On the ground')+', throttle '+Math.round(modes.g.thr*100)+'%':Math.round(p.y-g)+' m above ground';
+// flight instrument for the paramotor
+const vc=$('vario').getContext('2d'),VA={c:0};
+function vario(){const el=$('vario');el.hidden=mode!=='glide';if(el.hidden)return;const f=modes.flight,c=vc,W=400,H=520,g=modes.g;VA.c+=(f.climb-VA.c)*.35;const v=Math.abs(VA.c)<.05?0:VA.c,ink='#10201f',up='#0b6b3a',dn='#b3261e';
+  const tx=(s,x,y,z,o={})=>{c.font=`${o.w||600} ${z}px system-ui,sans-serif`;c.textAlign=o.a||'left';c.fillStyle=o.c||ink;c.fillText(s,x,y);},sg=(n,d)=>(n<0?'−':n>0?'+':'')+Math.abs(n).toFixed(d);
+  c.clearRect(0,0,W,H);c.fillStyle='#20272b';c.beginPath();c.roundRect(0,0,W,H,34);c.fill();c.fillStyle='#cfdcd2';c.beginPath();c.roundRect(16,16,W-32,H-32,20);c.fill();
+  // climb and sink scale, +-6 m/s
+  const X=34,B=44,m=170,k=21;c.fillStyle='#b4c4b8';c.fillRect(X,m-6*k,B,12*k);c.fillStyle=v>=0?up:dn;const q=clamp(v,-6,6)*k;c.fillRect(X,Math.min(m,m-q),B,Math.abs(q));c.fillStyle=ink;for(let i=-6;i<=6;i++){c.fillRect(X+B,m-i*k-1,i%2?8:14,2);if(i%2===0)tx(Math.abs(i)+'',X+B+20,m-i*k+7,20,{w:500});}c.fillRect(X-4,m-2,B+18,4);
+  tx(v>.05?'Climb':v<-.05?'Sink':'Level',368,62,24,{a:'right',w:500});tx(sg(v,1),368,128,68,{a:'right',c:v<-.05?dn:v>.05?up:ink});tx('m/s',368,156,22,{a:'right',w:500});
+  // bank: little wing over the horizon
+  c.save();c.translate(262,232);c.strokeStyle='#7d9184';c.lineWidth=3;c.beginPath();c.moveTo(-96,0);c.lineTo(96,0);c.stroke();c.rotate(f.bank);c.strokeStyle=ink;c.lineWidth=8;c.lineCap='round';c.beginPath();c.arc(0,42,72,-2.5,-.64);c.stroke();c.lineWidth=2;c.beginPath();c.moveTo(-52,-8);c.lineTo(0,34);c.lineTo(52,-8);c.stroke();c.fillStyle=ink;c.beginPath();c.arc(0,36,8,0,7);c.fill();c.restore();
+  const h=Math.max(0,g.y-topAt(g.x,g.z)),ratio=v<-.25?f.ground/-v:0,rows=[['Altitude',Math.round(g.y)+' m','Height',Math.round(h)+' m'],['Airspeed',Math.round(f.air*3.6)+' km/h','Ground',Math.round(f.ground*3.6)+' km/h'],['Bank',Math.round(Math.abs(f.bank)*57.3)+'°','Load',f.load.toFixed(1)+' g'],['Glide',ratio&&ratio<100?ratio.toFixed(1)+' : 1':'–','Motor',Math.round(f.motor*100)+'%']];
+  c.fillStyle='#93a699';c.fillRect(30,300,W-60,2);rows.forEach((r,i)=>{const y=324+i*46;tx(r[0],34,y,17,{w:500});tx(r[1],34,y+23,25);tx(r[2],214,y,17,{w:500});tx(r[3],214,y+23,25);});}
+let busyT=0;function hud(){vario();const nl=tiles.left+city.reduce((n,c)=>n+(c.state&&!c.mesh?chunkB(c):0),0);busyT=nl>3e5?busyT+1:0;$('net').textContent=busyT>8?`Loading ${mb(nl)} MB${(e=>e&&', '+e)(net.eta(nl))}`:'';const p=cam.position,g=groundAt(p.x,p.z),h=((-yaw*180/Math.PI)%360+360)%360,la=poly(LAT,p.x/1e4,p.z/1e4),lo=poly(LON,p.x/1e4,p.z/1e4);
+  $('alt').textContent=Math.round(p.y).toLocaleString('en')+' m';$('agl').textContent=walking?(swim?'Swimming':grounded?'On foot':'In the air'):mode==='drive'?'Driving':mode==='glide'?(modes.g.air?'Paramotor':'On the ground'):Math.round(p.y-g)+' m above ground';
   $('spd').textContent=Math.round(vel.length()*3.6)+' km/h'+(mode!=='fly'?'':', set to '+Math.round(speed*3.6));
   $('hdg').textContent='Heading '+String(Math.round(h)%360).padStart(3,'0')+'° '+['N','NE','E','SE','S','SW','W','NW'][Math.round(h/45)%8];$('pos').textContent=la.toFixed(5)+'° N, '+lo.toFixed(5)+'° E';
   if(edge||noteT>0)$('msg').textContent=edge?'Edge of the map':note;$('msg').classList.toggle('on',!!edge||noteT>0);

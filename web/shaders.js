@@ -1,7 +1,11 @@
 import {common as base} from './base.js';
 import {tileGLSL,shadowGLSL} from './tiles.js';
 import {LOW,Q} from './device.js';
-export {fsVert,skyBake,skyFrag,skyVert,cloudFrag,taaFrag,downFrag,upFrag} from './base.js';
+export {fsVert,skyBake,skyFrag,skyVert,cloudFrag,downFrag,upFrag} from './base.js';
+import {taaFrag as taa_} from './base.js';
+// what lies in the box of the moving car or paramotor is looked up where that vehicle was in the last frame
+export const taaFrag=taa_.replace('uniform float uReset;','uniform float uReset;uniform mat4 uObjInv,uObjPrev;uniform vec3 uBoxA,uBoxB;')
+ .replace('vec4 pp=uPrevVP*vec4(uCam+dir*D,1.);','vec3 P=uCam+dir*D,L=(uObjInv*vec4(P,1.)).xyz;if(D<60.&&all(greaterThan(L,uBoxA))&&all(lessThan(L,uBoxB)))P=(uObjPrev*vec4(L,1.)).xyz;vec4 pp=uPrevVP*vec4(P,1.);');
 import {expFrag as exp0,finalFrag as fin0,compFrag as comp0} from './base.js';
 const must=(s,a,b)=>{if(!s.includes(a))throw Error('shader text changed: '+a);return s.replace(a,b);};
 export const expFrag=must(exp0,'clamp(.45*pow(.50/a,.35),.27,.60)','clamp(.31*pow(.50/a,.42),.17,.95)');
