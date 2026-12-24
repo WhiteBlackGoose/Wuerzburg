@@ -34,8 +34,11 @@ export class Modes{
     if(!acc&&!dec){c.v-=Math.sign(c.v)*Math.min(Math.abs(c.v),(.5+.022*sp+(road?0:1.4))*dt);}
     if(sp>.4||acc||dec)c.v-=9.81*Math.sin(c.pitch)*dt*(hand?0:1);
     c.v-=Math.sign(c.v)*Math.min(Math.abs(c.v),Math.min(grip,sp*sp*Math.abs(Math.tan(c.steer))/2.65)*.14*dt);   // tyres scrub off speed in bends
-    const rate=clamp(c.v*Math.tan(c.steer)/2.65,-grip/Math.max(sp,1),grip/Math.max(sp,1)),ny=c.yaw+rate*dt,nx=c.x-Math.sin(ny)*c.v*dt,nz=c.z-Math.cos(ny)*c.v*dt;
-    const hit=(c.v||rate)?this.blocked(nx,nz,ny,c.y):'';
+    const rate=clamp(c.v*Math.tan(c.steer)/2.65,-grip/Math.max(sp,1),grip/Math.max(sp,1));let ny=c.yaw+rate*dt,nx=c.x-Math.sin(ny)*c.v*dt,nz=c.z-Math.cos(ny)*c.v*dt;
+    let hit=(c.v||rate)?this.blocked(nx,nz,ny,c.y):'';
+    // scrape along instead of wedging: turn or shift slightly away from what is in the way
+    if(hit&&hit!=='water'&&Math.abs(c.v)>.05){const n0=c.yaw;try_:for(const s of[.1,.22])for(const a of[0,.03,-.03,.06,-.06])for(const d of[0,s,-s]){if(!a&&!d&&s>.1)continue;const y=n0+a,x=c.x-Math.sin(y)*c.v*dt+Math.cos(y)*d,z=c.z-Math.cos(y)*c.v*dt-Math.sin(y)*d;if(!this.blocked(x,z,y,c.y)){hit='';nx=x;nz=z;ny=y;c.v*=1-Math.min(.5,1.6*dt*(1+Math.abs(a)*20));if(sp>6&&!(this.scr>0)){w.sfx('bump',.25);this.scr=.4;}break try_;}}}
+    this.scr=(this.scr||0)-dt;
     if(hit&&!(this.blocked(c.x,c.z,c.yaw,c.y)&&(this.stuck=(this.stuck||0)+dt)>.4)){if(sp>1.5){w.sfx('bump',Math.min(1,sp/12));w.say({wall:'Hit a wall',tree:'Hit a tree',car:'Hit a parked car',water:'That is the river',ledge:'Too steep'}[hit]);}c.v*=-.22;if(Math.abs(c.v)<.3)c.v=0;}
     else{if(!hit)this.stuck=0;c.x=clamp(nx,-w.limit,w.limit);c.z=clamp(nz,-w.limit,w.limit);c.yaw=ny;}
     // stand on the four wheels; crests at speed lift the car off

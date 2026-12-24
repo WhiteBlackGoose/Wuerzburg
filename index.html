@@ -8,6 +8,8 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 <style>#intro{justify-content:flex-start}#intro h1{margin-top:auto}#go{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}#modes{display:flex;flex-wrap:wrap;gap:6px}#modes button[aria-pressed=true]{background:var(--ice);color:#1a2a2e;text-shadow:none}#help{margin:2px 0 0;font-size:14px}#opt{flex-wrap:wrap}#go button{pointer-events:auto;background:var(--shade);padding:0 12px;font-size:14px}
+#hints{position:absolute;right:16px;bottom:74px;margin:0;padding:10px 14px;display:grid;grid-template-columns:auto auto;gap:4px 10px;font-size:14px;line-height:1.35;background:var(--shade);border-radius:8px}#hints dt{text-align:right}#hints dd{margin:0}#hints kbd{display:inline-block;min-width:12px;padding:0 6px;margin-left:3px;border-radius:4px;background:rgba(255,255,255,.88);color:#1a2a2e;font:600 12px/18px system-ui,sans-serif;text-align:center;text-shadow:none}#help{display:none}.touch #hints{display:none}.touch #help{display:block}
+@media(max-height:830px){body:not(.touch) #vario{width:150px;top:146px}body:not(.touch) #map{width:120px;height:120px}#hints{font-size:12px;gap:2px 8px;padding:8px 10px}}
 #vario{position:absolute;right:16px;top:190px;width:208px;height:auto;filter:drop-shadow(0 3px 8px rgba(0,0,0,.4))}#vario[hidden]{display:none}
 #menu,#stick,#pads,#thumbs{display:none}
 .touch #vario{width:138px;top:calc(116px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right))}.touch.open #vario{display:none}
@@ -32,6 +34,7 @@
   <div id="read"><b id="alt"></b><span id="agl"></span><span id="spd"></span><span id="hdg"></span><span id="pos"></span><span id="net"></span></div>
   <canvas id="map" width="320" height="320" aria-label="Map of the surroundings"></canvas>
   <canvas id="vario" width="400" height="520" role="img" aria-label="Flight instrument: climb and sink, altitude, speed, bank" hidden></canvas>
+  <dl id="hints" aria-label="Keys"></dl>
   <div id="wx"><div id="go" role="group" aria-label="Go to"></div><div id="wxb" role="group" aria-label="Weather"></div><div id="opt"><div id="modes" role="group" aria-label="Way of moving"></div><button id="gfx">Graphics: Max</button></div><p id="wxt"></p><p id="help"></p></div>
   <p id="msg" role="status"></p>
   <button id="menu" aria-expanded="false" aria-controls="wx">Menu</button>
@@ -39,13 +42,13 @@
 </div>
 <section id="intro">
   <h1>Würzburg</h1>
-  <p>Fly, walk, drive or paraglide through the real city: surveyed terrain, 70,000 surveyed buildings, trees where they really stand. Sharpest within 5 km of the centre.</p>
+  <p>Paraglide, drive, walk or fly through the real city: surveyed terrain, 70,000 surveyed buildings, trees where they really stand. Sharpest within 5 km of the centre.</p>
   <div id="load"><progress id="bar" max="1" value="0" aria-label="Download"></progress><p id="dl" aria-live="off">Working out the download size</p></div>
   <button id="start" disabled>Loading…</button>
   <p id="thumbs">Left stick moves, drag to look. Menu has places, weather and ways to move: fly, walk, drive or paraglide. More of the city downloads as you move, so Wi-Fi is best.</p>
   <dl id="keys">
-    <dt>Mouse or drag</dt><dd>look</dd><dt>W / S</dt><dd>accelerate / brake</dd><dt>A / D</dt><dd>slide left / right</dd><dt>Space / C</dt><dd>up / down (on foot: jump / crouch)</dd>
-    <dt>Shift</dt><dd>faster</dd><dt>Scroll</dt><dd>set top speed</dd><dt>1 to 4</dt><dd>weather</dd><dt>F</dt><dd>walk or fly</dd><dt>V</dt><dd>drive a car</dd><dt>P</dt><dd>motor paraglider</dd><dt>C</dt><dd>driver or chase view</dd><dt>G</dt><dd>graphics quality</dd><dt>M</dt><dd>wind sound</dd><dt>H</dt><dd>hide display</dd>
+    <dt>P</dt><dd>motor paraglider</dd><dt>V</dt><dd>drive a car</dd><dt>F</dt><dd>walk, or free flight</dd><dt>W A S D</dt><dd>move and steer</dd><dt>Mouse or drag</dt><dd>look</dd>
+    <dt>1 to 4</dt><dd>weather</dd><dt>G</dt><dd>graphics quality</dd><dt>M</dt><dd>sound</dd>
   </dl>
   <small>Terrain, surface model, aerial photos (11 August 2025) and buildings: Bayerische Vermessungsverwaltung, geodaten.bayern.de (CC BY 4.0), modified. Streets, water and land use: © OpenStreetMap contributors (ODbL). Surroundings: Copernicus DEM and Sentinel-2. Material scans: Poly Haven (CC0). Facades and tree shapes are generated.</small>
 </section>
