@@ -24,13 +24,15 @@ export class Modes{
   enterGlider(yaw,vel){const p=this.w.cam.position,f=this.w.topAt(p.x,p.z),g=this.g,air=p.y-f>14;Object.assign(g,{x:p.x,z:p.z,y:air?p.y-1.5:f,yaw,bank:0,v:air?10.8:0,vs:0,thr:air?.33:0,flare:0,turn:0,air,run:0});return true;}
   drive(dt,k){const c=this.c,w=this.w,acc=k('KeyW')||k('ArrowUp'),dec=k('KeyS')||k('ArrowDown'),lr=clamp((k('KeyA')||k('ArrowLeft'))-(k('KeyD')||k('ArrowRight')),-1,1),hand=k('Space');
     const road=PAVED.has(w.tiles.thing(c.x,c.z,{}).cls),sp=Math.abs(c.v),top=road?50:15,v0=c.v;
-    c.steer+=(lr*.6/(1+sp*sp/110)-c.steer)*ease(dt,lr?5:8);c.brake=0;
+    const grip=(road?15:9)*(hand&&sp>4?1.3:1);   // sideways m/s2; full lock uses exactly this much
+    c.steer+=(lr*Math.min(.6,Math.atan(grip*2.65/Math.max(sp*sp,1)))-c.steer)*ease(dt,lr?7:10);c.brake=0;
     if(acc&&c.v>=-.3)c.v+=Math.max(-3,5.6*(acc-c.v/top))*dt;else if(acc){c.v=Math.min(0,c.v+10*dt);c.brake=1;}
     else if(dec&&c.v>.3){c.v=Math.max(0,c.v-10*dt);c.brake=1;}else if(dec)c.v=Math.max(-8,c.v-3.2*dt);
     if(hand){c.v-=Math.sign(c.v)*Math.min(sp,7.5*dt);c.brake=1;}
     if(!acc&&!dec){c.v-=Math.sign(c.v)*Math.min(Math.abs(c.v),(.5+.022*sp+(road?0:1.4))*dt);}
     if(sp>.4||acc||dec)c.v-=9.81*Math.sin(c.pitch)*dt*(hand?0:1);
-    const rate=clamp(c.v*Math.tan(c.steer)/2.65,-7.5/Math.max(sp,1),7.5/Math.max(sp,1)),ny=c.yaw+rate*dt,nx=c.x-Math.sin(ny)*c.v*dt,nz=c.z-Math.cos(ny)*c.v*dt;
+    c.v-=Math.sign(c.v)*Math.min(Math.abs(c.v),Math.min(grip,sp*sp*Math.abs(Math.tan(c.steer))/2.65)*.14*dt);   // tyres scrub off speed in bends
+    const rate=clamp(c.v*Math.tan(c.steer)/2.65,-grip/Math.max(sp,1),grip/Math.max(sp,1)),ny=c.yaw+rate*dt,nx=c.x-Math.sin(ny)*c.v*dt,nz=c.z-Math.cos(ny)*c.v*dt;
     const hit=(c.v||rate)?this.blocked(nx,nz,ny,c.y):'';
     if(hit&&!(this.blocked(c.x,c.z,c.yaw,c.y)&&(this.stuck=(this.stuck||0)+dt)>.4)){if(sp>1.5){w.sfx('bump',Math.min(1,sp/12));w.say({wall:'Hit a wall',tree:'Hit a tree',car:'Hit a parked car',water:'That is the river',ledge:'Too steep'}[hit]);}c.v*=-.22;if(Math.abs(c.v)<.3)c.v=0;}
     else{if(!hit)this.stuck=0;c.x=clamp(nx,-w.limit,w.limit);c.z=clamp(nz,-w.limit,w.limit);c.yaw=ny;}
@@ -41,13 +43,14 @@ export class Modes{
     c.lp+=(clamp((c.v-v0)/Math.max(dt,.004)*.0045,-.05,.035)-c.lp)*ease(dt,6);c.lr+=(clamp(-rate*c.v*.0075,-.06,.06)*-1-c.lr)*ease(dt,5);c.wheel+=c.v*dt/.33;c.thr+=((acc?1:0)-c.thr)*ease(dt,5);
     return{x:c.x,y:c.y,z:c.z,yaw:c.yaw,pitch:c.pitch+c.lp,roll:c.roll+c.lr,steer:c.steer,wheel:c.wheel,brake:c.brake,speed:c.v,firstPerson:this.first};}
   glide(dt,k){const g=this.g,w=this.w,lr=clamp((k('KeyD')||k('ArrowRight'))-(k('KeyA')||k('ArrowLeft')),-1,1),up=k('KeyW')||k('ArrowUp'),dn=k('KeyS')||k('ArrowDown');
-    g.thr=clamp(g.thr+(up-dn)*dt*.65,0,1);const fl=k('Space')?1:0,f0=g.flare;g.flare+=(fl-g.flare)*ease(dt,3.5);g.bar+=((k('ShiftLeft')||k('ShiftRight')?1:0)-g.bar)*ease(dt,1.5);g.turn+=(lr-g.turn)*ease(dt,2.2);
+    const fl=k('Space')?1:0,hold=g.air&&!up&&!dn&&!fl;   // W climbs, S descends, hands off keeps the height
+    const level=(1.2+1.1*g.bar+2.2*(1/Math.cos(g.bank)**1.5-1)-g.lift)/4.2,want_=up?.35+.65*up:hold?clamp(level,0,1):0;g.thr+=clamp(want_-g.thr,-1.3*dt,.9*dt);g.down=(g.down||0)+((g.air?dn:0)-(g.down||0))*ease(dt,2);const f0=g.flare;g.flare+=(fl-g.flare)*ease(dt,3.5);g.bar+=((k('ShiftLeft')||k('ShiftRight')?1:0)-g.bar)*ease(dt,1.5);g.turn+=(lr-g.turn)*ease(dt,2.2);
     const[wx,wz]=w.wind(),top=w.topAt(g.x,g.z),cl=w.thing.cls,floor=cl===5||cl===9?(g.y>=top-1.2?top:w.groundAt(g.x,g.z)):top;let vx,vz;
     if(g.air){const va=10.8+4.3*g.bar-4*g.flare;g.v+=(va-g.v)*ease(dt,.9);g.bank+=(g.turn*.66-g.bank)*ease(dt,1.7);g.yaw-=9.81*Math.tan(g.bank)/Math.max(g.v,6)*dt;
       // lift: wind pushed up by slopes, and weak thermals over sunny ground
       const D=25,agl=Math.max(0,g.y-floor),sx=(w.groundAt(g.x+D,g.z)-w.groundAt(g.x-D,g.z))/(2*D),sz=(w.groundAt(g.x,g.z+D)-w.groundAt(g.x,g.z-D))/(2*D),th=Math.sin(g.x*.0071+1.3)*Math.sin(g.z*.0083+.4)+.5*Math.sin(g.x*.019+g.z*.013);
       const lift=clamp((wx*sx+wz*sz)*1.3,-1.5,3)*Math.exp(-agl/140)+Math.max(0,th-.35)*1.5*w.sunny()*Math.min(1,agl/60);g.lift+=(lift-g.lift)*ease(dt,.8);
-      const vs=-1.2-1.1*g.bar-.35*g.flare-2.2*(1/Math.cos(g.bank)**1.5-1)+4.2*g.thr+g.lift+(g.flare-f0)/Math.max(dt,.004)*1.1;g.vs+=(vs-g.vs)*ease(dt,1.6);
+      const vs=-1.2-1.1*g.bar-.35*g.flare-2.2*(1/Math.cos(g.bank)**1.5-1)+4.2*g.thr+g.lift-g.down*1.9*clamp((agl-6)/25,0,1)+(g.flare-f0)/Math.max(dt,.004)*1.1;g.vs+=((hold?Math.min(vs,0):vs)-g.vs)*ease(dt,1.6);
       vx=-Math.sin(g.yaw)*g.v+wx;vz=-Math.cos(g.yaw)*g.v+wz;const nx=g.x+vx*dt,nz=g.z+vz*dt,t=w.topAt(nx,nz);
       if(w.thing.cls===5&&t>g.y+1.2){if(g.v>3){w.sfx('bump',.6);w.say('Too close to a building');}g.v=2.5;g.yaw+=dt*1.6;}else{g.x=nx;g.z=nz;}
       g.y+=g.vs*dt;if(g.y<=floor&&g.vs<=0){w.say(g.vs<-3.2?'Hard landing':cl===4?'Splash down':'Landed');if(g.vs<-3.2)w.sfx('bump',.7);g.y=floor;g.air=false;g.v=Math.min(g.v,6);g.thr=Math.min(g.thr,.0);g.vs=0;}
